@@ -74,10 +74,30 @@ pub struct DawState {
   pub selected_track_id : signals::Signal[Int]
   pub selected_region_id : signals::Signal[Int]
   pub selected_note_id : signals::Signal[Int]
+  pub mut selected_note_ids : Array[Int]
+  pub sel_ver : signals::Signal[Int]
   pub zoom_x : signals::Signal[Double]
   pub scroll_beats : signals::Signal[Double]
   pub grid_div : signals::Signal[Int]        // 1=1/4, 2=1/8, 4=1/16
   pub roll_color_mode : signals::Signal[Int] // 0 = Velocity (Logic gradient), 1 = Track
+  pub roll_pitch_offset : signals::Signal[Int]
+  pub roll_chord_mode : signals::Signal[Int] // 0=1 Note, 1=Maj, 2=Min, 3=Maj7, 4=Dom7, 5=Oct
+  pub roll_hover_pitch : signals::Signal[Int]
+  pub roll_marquee_active : signals::Signal[Bool]
+  pub mut roll_marquee_x0 : Double
+  pub mut roll_marquee_y0 : Double
+  pub mut roll_marquee_x1 : Double
+  pub mut roll_marquee_y1 : Double
+  pub mut roll_marquee_base_ids : Array[Int]
+  pub roll_marquee_ver : signals::Signal[Int]
+  pub mut roll_drag_mode : Int // 0=None,1=Ruler,2=Move,3=Resize,4=Marquee,5=VelBrush,6=SusBrush,7=Gutter,8=PencilDraw
+  pub mut roll_drag_anchor_tick : Int
+  pub mut roll_drag_anchor_pitch : Int
+  pub mut roll_drag_last_dt : Int
+  pub mut roll_drag_last_dp : Int
+  pub mut roll_drag_sus_val : Int
+  pub mut roll_drag_moved : Bool
+  pub mut roll_drag_base : mujica_midi::Project
   pub transpose_semis : signals::Signal[Int]
 
   // Step Sequencer & Grand Staff Score state (v0.4.0)
@@ -206,10 +226,30 @@ pub fn DawState::new(
     selected_track_id: signals::signal(0),
     selected_region_id: signals::signal(init_reg),
     selected_note_id: signals::signal(init_note),
+    selected_note_ids: if init_note >= 0 { [init_note] } else { [] },
+    sel_ver: signals::signal(0),
     zoom_x: signals::signal(1.0),
     scroll_beats: signals::signal(0.0),
     grid_div: signals::signal(4),
     roll_color_mode: signals::signal(0),
+    roll_pitch_offset: signals::signal(0),
+    roll_chord_mode: signals::signal(0),
+    roll_hover_pitch: signals::signal(-1),
+    roll_marquee_active: signals::signal(false),
+    roll_marquee_x0: 0.0,
+    roll_marquee_y0: 0.0,
+    roll_marquee_x1: 0.0,
+    roll_marquee_y1: 0.0,
+    roll_marquee_base_ids: [],
+    roll_marquee_ver: signals::signal(0),
+    roll_drag_mode: 0,
+    roll_drag_anchor_tick: 0,
+    roll_drag_anchor_pitch: 60,
+    roll_drag_last_dt: 0,
+    roll_drag_last_dp: 0,
+    roll_drag_sus_val: 127,
+    roll_drag_moved: false,
+    roll_drag_base: demo,
     transpose_semis: signals::signal(0),
     seq_velocities: mujica_stage::step_seq_preset_pattern(0),
     seq_pitches: mujica_stage::step_seq_default_pitches(),
@@ -485,7 +525,7 @@ pub fn DawState::select_demo(self : DawState, idx : Int) -> Unit {
   self.split_pitch.set(demo.split_pitch)
   self.selected_track_id.set(0)
   self.selected_region_id.set(if demo.regions.length() > 0 { demo.regions[0].id } else { -1 })
-  self.selected_note_id.set(if demo.notes.length() > 0 { demo.notes[0].id } else { -1 })
+  self.select_single_note(if demo.notes.length() > 0 { demo.notes[0].id } else { -1 })
   self.score_key_sig.set(if idx == 0 { 1 } else if idx == 1 { 2 } else { 0 })
   self.bump_project()
   self.library_ver.set(self.library_ver.untracked() + 1)
@@ -617,8 +657,222 @@ pub fn DawState::quantize_selected(self : DawState) -> Unit {
   let proj = self.project_val
   let div = self.grid_div.untracked()
   let grid = proj.ppq / (if div <= 0 { 4 } else { div })
-  let next = mujica_midi::quantize_project(proj, if grid > 0 { grid } else { 120 })
-  self.apply_edit(next, "Quantized to 1/\{div * 4} grid")
+  let ids = self.active_selected_ids()
+  let next = if ids.length() > 0 {
+    mujica_midi::quantize_notes(proj, ids, if grid > 0 { grid } else { 120 }, 1.0)
+  } else {
+    mujica_midi::quantize_project(proj, if grid > 0 { grid } else { 120 })
+  }
+  self.apply_edit(next, if ids.length() > 0 { "Quantized \{ids.length()} notes to 1/\{div * 4}" } else { "Quantized all to 1/\{div * 4}" })
+}
+
+// --- Deep Piano Roll Multi-Selection & Live Drag Helpers (v0.5.0) ---
+
+pub fn DawState::is_note_selected(self : DawState, id : Int) -> Bool {
+  if id < 0 { return false }
+  if self.selected_note_id.untracked() == id { return true }
+  let mut i = 0
+  while i < self.selected_note_ids.length() {
+    if self.selected_note_ids[i] == id { return true }
+    i += 1
+  }
+  false
+}
+
+pub fn DawState::active_selected_ids(self : DawState) -> Array[Int] {
+  if self.selected_note_ids.length() > 0 {
+    let out : Array[Int] = []
+    let mut i = 0
+    while i < self.selected_note_ids.length() {
+      out.push(self.selected_note_ids[i])
+      i += 1
+    }
+    return out
+  }
+  let nid = self.selected_note_id.untracked()
+  if nid >= 0 { [nid] } else { [] }
+}
+
+pub fn DawState::set_selected_notes(self : DawState, ids : Array[Int]) -> Unit {
+  self.selected_note_ids = ids
+  let first = if ids.length() > 0 { ids[0] } else { -1 }
+  self.selected_note_id.set(first)
+  self.sel_ver.set(self.sel_ver.untracked() + 1)
+}
+
+pub fn DawState::select_single_note(self : DawState, id : Int) -> Unit {
+  if id >= 0 {
+    self.set_selected_notes([id])
+  } else {
+    self.set_selected_notes([])
+  }
+}
+
+pub fn DawState::toggle_note_selection(self : DawState, id : Int) -> Unit {
+  if id < 0 { return }
+  let next : Array[Int] = []
+  let mut removed = false
+  let cur = self.active_selected_ids()
+  let mut i = 0
+  while i < cur.length() {
+    if cur[i] == id {
+      removed = true
+    } else {
+      next.push(cur[i])
+    }
+    i += 1
+  }
+  if !removed {
+    next.push(id)
+  }
+  self.set_selected_notes(next)
+}
+
+pub fn DawState::select_all_notes(self : DawState) -> Unit {
+  let ids : Array[Int] = []
+  let mut i = 0
+  while i < self.project_val.notes.length() {
+    ids.push(self.project_val.notes[i].id)
+    i += 1
+  }
+  self.set_selected_notes(ids)
+  self.status_msg.set("Selected all \{ids.length()} notes")
+}
+
+pub fn DawState::clear_note_selection(self : DawState) -> Unit {
+  self.set_selected_notes([])
+}
+
+pub fn DawState::begin_live_preview(self : DawState) -> Unit {
+  self.history.begin_preview(self.project_val)
+  self.roll_drag_base = self.project_val
+}
+
+pub fn DawState::update_live_preview(self : DawState, next : mujica_midi::Project) -> Unit {
+  self.project_val = next
+  self.bump_project()
+}
+
+pub fn DawState::commit_live_preview(self : DawState, msg : String) -> Unit {
+  self.history.commit_preview()
+  self.undo_label.set(msg)
+  self.status_msg.set(msg)
+  self.sync_project_to_engine()
+}
+
+pub fn DawState::delete_selected_notes(self : DawState) -> Unit {
+  let ids = self.active_selected_ids()
+  if ids.length() == 0 { return }
+  let next = mujica_midi::delete_notes_by_ids(self.project_val, ids)
+  self.set_selected_notes([])
+  self.apply_edit(next, if ids.length() == 1 { "Deleted 1 note" } else { "Deleted \{ids.length()} notes" })
+}
+
+pub fn DawState::duplicate_selected_notes(self : DawState) -> Unit {
+  let ids = self.active_selected_ids()
+  if ids.length() == 0 {
+    self.status_msg.set("Select notes to duplicate")
+    return
+  }
+  let (next, new_ids) = mujica_midi::duplicate_notes(self.project_val, ids, 0)
+  self.set_selected_notes(new_ids)
+  self.apply_edit(next, "Duplicated \{new_ids.length()} notes")
+}
+
+pub fn DawState::legato_selected_notes(self : DawState) -> Unit {
+  let ids = self.active_selected_ids()
+  if ids.length() < 2 {
+    self.status_msg.set("Select 2+ notes for Legato")
+    return
+  }
+  let next = mujica_midi::legato_notes(self.project_val, ids)
+  self.apply_edit(next, "Legato applied to \{ids.length()} notes")
+}
+
+pub fn DawState::humanize_selected_notes(self : DawState) -> Unit {
+  let ids = self.active_selected_ids()
+  let target = if ids.length() > 0 {
+    ids
+  } else {
+    let all : Array[Int] = []
+    let mut i = 0
+    while i < self.project_val.notes.length() { all.push(self.project_val.notes[i].id); i += 1 }
+    all
+  }
+  if target.length() == 0 { return }
+  let next = mujica_midi::humanize_notes(self.project_val, target, 14, 9)
+  self.apply_edit(next, "Humanized \{target.length()} notes (±14t / ±9 vel)")
+}
+
+pub fn DawState::invert_selected_notes(self : DawState) -> Unit {
+  let ids = self.active_selected_ids()
+  if ids.length() < 2 {
+    self.status_msg.set("Select 2+ notes to Invert")
+    return
+  }
+  let next = mujica_midi::invert_notes_pitch(self.project_val, ids)
+  self.apply_edit(next, "Inverted pitch of \{ids.length()} notes")
+}
+
+pub fn DawState::scale_selected_velocity(self : DawState, delta : Int) -> Unit {
+  let ids = self.active_selected_ids()
+  if ids.length() == 0 { return }
+  let next = mujica_midi::scale_notes_velocity(self.project_val, ids, delta)
+  let sign = if delta > 0 { "+\{delta}" } else { "\{delta}" }
+  self.apply_edit(next, "Velocity \{sign} on \{ids.length()} note(s)")
+}
+
+pub fn DawState::nudge_selected_notes(self : DawState, delta_ticks : Int, delta_pitch : Int) -> Unit {
+  let ids = self.active_selected_ids()
+  if ids.length() == 0 { return }
+  let next = mujica_midi::move_notes(self.project_val, ids, delta_ticks, delta_pitch)
+  let label = if delta_pitch != 0 {
+    let sign = if delta_pitch > 0 { "+\{delta_pitch}" } else { "\{delta_pitch}" }
+    "Transposed \{ids.length()} note(s) \{sign} st"
+  } else {
+    let sign = if delta_ticks > 0 { "+\{delta_ticks}" } else { "\{delta_ticks}" }
+    "Nudged \{ids.length()} note(s) \{sign}t"
+  }
+  self.apply_edit(next, label)
+}
+
+pub fn DawState::split_note_at(self : DawState, note_id : Int, split_tick : Int) -> Unit {
+  let (next, new_id) = mujica_midi::split_note_at_tick(self.project_val, note_id, split_tick)
+  if new_id >= 0 {
+    self.set_selected_notes([note_id, new_id])
+    self.apply_edit(next, "Split note #\{note_id} at \{mujica_midi::format_bar_beat(next, split_tick)}")
+  } else {
+    self.status_msg.set("Click nearer the middle of a note to split")
+  }
+}
+
+pub fn DawState::roll_pan_octave(self : DawState, delta_semis : Int) -> Unit {
+  let next = mujica_midi::clamp_int(self.roll_pitch_offset.untracked() + delta_semis, -21, 27)
+  self.roll_pitch_offset.set(next)
+  let (pmin, pmax) = mujica_stage::roll_pitch_window(next)
+  self.status_msg.set("Piano Roll range: \{mujica_midi::pitch_name(pmin)}–\{mujica_midi::pitch_name(pmax)}")
+}
+
+pub fn DawState::roll_fit_pitch(self : DawState) -> Unit {
+  let notes = self.project_val.notes
+  if notes.length() == 0 {
+    self.roll_pitch_offset.set(0)
+    return
+  }
+  let mut min_p = 108
+  let mut max_p = 21
+  let mut i = 0
+  while i < notes.length() {
+    if notes[i].pitch < min_p { min_p = notes[i].pitch }
+    if notes[i].pitch > max_p { max_p = notes[i].pitch }
+    i += 1
+  }
+  let center = (min_p + max_p) / 2
+  let default_center = (mujica_stage::roll_pitch_min + mujica_stage::roll_pitch_max) / 2
+  let off = mujica_midi::clamp_int(center - default_center, -21, 27)
+  self.roll_pitch_offset.set(off)
+  let (pmin, pmax) = mujica_stage::roll_pitch_window(off)
+  self.status_msg.set("Fitted Piano Roll to \{mujica_midi::pitch_name(pmin)}–\{mujica_midi::pitch_name(pmax)}")
 }
 
 pub fn DawState::split_at_playhead(self : DawState) -> Unit {

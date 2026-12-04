@@ -13,6 +13,7 @@
 
 import "ui"
 import "view"
+import "hostapi"
 import "mujica_midi"
 import "mujica_stage"
 import "mujica_synth"
@@ -452,83 +453,101 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
       build_channel_strip(row_p, s, true, -1, width=116.0)
     }} />
 
-    // TAB 1: PIANO ROLL (152px local inspector + GPU Piano Roll with Velocity Lollipops & CC64)
+    // TAB 1: PIANO ROLL (152px local inspector + GPU Piano Roll with Multi-Select, Drag, Marquee, Velocity & CC64)
     <ui::Row grow={1.0} bg={c_lane} shown_by={fn() { s.editor_tab.get() == 1 }} clip>
-      // 152px Local Piano Roll Inspector (matching Surf `docs/app.png`)
-      <ui::Col width={152.0} pad={8.0} gap={6.0} bg={c_panel} rigid ref_view={fn(col : view::View) {
-        let _ = <ui::Text in={col} text="TIME QUANTIZE" size={9.0} weight={700} color={c_text_dim} />
+      // 152px Local Piano Roll Inspector
+      <ui::Col width={152.0} pad={8.0} gap={5.0} bg={c_panel} rigid ref_view={fn(col : view::View) {
+        let _ = <ui::Text in={col} text="QUANTIZE & CHORD" size={9.0} weight={700} color={c_text_dim} />
         let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
-          daw_btn(p, "1/4", fn() { s.grid_div.set(1) }, active_by=fn() { s.grid_div.get() == 1 }, height=20.0, pad_x=6.0)
-          daw_btn(p, "1/8", fn() { s.grid_div.set(2) }, active_by=fn() { s.grid_div.get() == 2 }, height=20.0, pad_x=6.0)
-          daw_btn(p, "1/16", fn() { s.grid_div.set(4) }, active_by=fn() { s.grid_div.get() == 4 }, height=20.0, pad_x=6.0)
+          daw_btn(p, "1/4", fn() { s.grid_div.set(1) }, active_by=fn() { s.grid_div.get() == 1 }, height=19.0, pad_x=5.0)
+          daw_btn(p, "1/8", fn() { s.grid_div.set(2) }, active_by=fn() { s.grid_div.get() == 2 }, height=19.0, pad_x=5.0)
+          daw_btn(p, "1/16", fn() { s.grid_div.set(4) }, active_by=fn() { s.grid_div.get() == 4 }, height=19.0, pad_x=5.0)
+          daw_btn(p, "Q", fn() { s.quantize_selected() }, height=19.0, pad_x=6.0)
         }} />
-        daw_btn(col, "Apply Quantize", fn() { s.quantize_selected() }, height=22.0, pad_x=8.0)
+        let _ = <ui::Row in={col} gap={2.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "1", fn() { s.roll_chord_mode.set(0) }, active_by=fn() { s.roll_chord_mode.get() == 0 }, height=18.0, pad_x=4.0)
+          daw_btn(p, "Maj", fn() { s.roll_chord_mode.set(1) }, active_by=fn() { s.roll_chord_mode.get() == 1 }, height=18.0, pad_x=4.0)
+          daw_btn(p, "Min", fn() { s.roll_chord_mode.set(2) }, active_by=fn() { s.roll_chord_mode.get() == 2 }, height=18.0, pad_x=4.0)
+          daw_btn(p, "M7", fn() { s.roll_chord_mode.set(3) }, active_by=fn() { s.roll_chord_mode.get() == 3 }, height=18.0, pad_x=4.0)
+          daw_btn(p, "Oct", fn() { s.roll_chord_mode.set(5) }, active_by=fn() { s.roll_chord_mode.get() == 5 }, height=18.0, pad_x=4.0)
+        }} />
 
         daw_hsep(col)
 
-        let _ = <ui::Text in={col} text="SELECTED NOTE" size={9.0} weight={700} color={c_text_dim} />
         let _ = <ui::Text
           in={col}
           text_by={fn() {
+            let _ = s.sel_ver.get()
             let proj = s.project()
-            let nid = s.selected_note_id.get()
-            let mut i = 0
-            while i < proj.notes.length() {
-              if proj.notes[i].id == nid {
-                let n = proj.notes[i]
-                return "\{mujica_midi::pitch_name(n.pitch)} · vel \{n.velocity}"
-              }
-              i += 1
+            let ids = s.active_selected_ids()
+            if ids.length() > 1 {
+              return "\{ids.length()} notes selected"
             }
-            "Click note to inspect"
+            if ids.length() == 1 {
+              let nid = ids[0]
+              let mut i = 0
+              while i < proj.notes.length() {
+                if proj.notes[i].id == nid {
+                  let n = proj.notes[i]
+                  return "\{mujica_midi::pitch_name(n.pitch)} · v\{n.velocity} · \{n.duration_ticks}t"
+                }
+                i += 1
+              }
+            }
+            "Drag box or click note"
           }}
-          size={10.5}
+          size={10.0}
           weight={600}
           color={c_accent}
         />
-        let _ = <ui::Row in={col} gap={4.0} rigid ref_view={fn(p : view::View) {
-          daw_btn(p, "Vel -10", fn() {
-            let nid = s.selected_note_id.untracked()
-            let proj = s.project_val
-            let mut i = 0
-            while i < proj.notes.length() {
-              if proj.notes[i].id == nid {
-                let nv = mujica_midi::clamp_int(proj.notes[i].velocity - 10, 1, 127)
-                s.apply_edit(mujica_midi::set_notes_velocity(proj, [nid], nv), "Note velocity -> \{nv}")
-                return
-              }
-              i += 1
-            }
-          }, height=20.0, pad_x=6.0)
-          daw_btn(p, "Vel +10", fn() {
-            let nid = s.selected_note_id.untracked()
-            let proj = s.project_val
-            let mut i = 0
-            while i < proj.notes.length() {
-              if proj.notes[i].id == nid {
-                let nv = mujica_midi::clamp_int(proj.notes[i].velocity + 10, 1, 127)
-                s.apply_edit(mujica_midi::set_notes_velocity(proj, [nid], nv), "Note velocity -> \{nv}")
-                return
-              }
-              i += 1
-            }
-          }, height=20.0, pad_x=6.0)
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "Vel-", fn() { s.scale_selected_velocity(-10) }, height=19.0, pad_x=5.0)
+          daw_btn(p, "Vel+", fn() { s.scale_selected_velocity(10) }, height=19.0, pad_x=5.0)
+          daw_btn(p, "-12", fn() { s.nudge_selected_notes(0, -12) }, height=19.0, pad_x=4.0)
+          daw_btn(p, "+12", fn() { s.nudge_selected_notes(0, 12) }, height=19.0, pad_x=4.0)
         }} />
-        daw_btn(col, "Delete Note", fn() {
-          let nid = s.selected_note_id.untracked()
-          if nid >= 0 {
-            s.apply_edit(mujica_midi::delete_note_by_id(s.project_val, nid), "Deleted note #\{nid}")
-            s.selected_note_id.set(-1)
-          }
-        }, height=20.0, pad_x=6.0)
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "Dup", fn() { s.duplicate_selected_notes() }, height=19.0, pad_x=6.0)
+          daw_btn(p, "Legato", fn() { s.legato_selected_notes() }, height=19.0, pad_x=6.0)
+          daw_btn(p, "Inv", fn() { s.invert_selected_notes() }, height=19.0, pad_x=5.0)
+        }} />
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "Human", fn() { s.humanize_selected_notes() }, height=19.0, pad_x=5.0)
+          daw_btn(p, "All", fn() { s.select_all_notes() }, height=19.0, pad_x=5.0)
+          daw_btn(p, "Del", fn() { s.delete_selected_notes() }, height=19.0, pad_x=5.0)
+        }} />
 
-        let _ = <ui::Box in={col} grow={1.0} />
-        let _ = <ui::Text in={col} text="Pencil: click grid to add" size={9.0} weight={400} color={c_text_dim} />
+        daw_hsep(col)
+
+        let _ = <ui::Text
+          in={col}
+          text_by={fn() {
+            let (pmin, pmax) = mujica_stage::roll_pitch_window(s.roll_pitch_offset.get())
+            "VIEW \{mujica_midi::pitch_name(pmin)}–\{mujica_midi::pitch_name(pmax)}"
+          }}
+          size={9.0}
+          weight={700}
+          color={c_text_dim}
+        />
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "Oct↑", fn() { s.roll_pan_octave(12) }, height=19.0, pad_x=5.0)
+          daw_btn(p, "Oct↓", fn() { s.roll_pan_octave(-12) }, height=19.0, pad_x=5.0)
+          daw_btn(p, "Fit", fn() { s.roll_fit_pitch() }, height=19.0, pad_x=5.0)
+        }} />
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "◄ -4b", fn() {
+            let cur = s.scroll_beats.untracked()
+            s.scroll_beats.set(if cur > 4.0 { cur - 4.0 } else { 0.0 })
+          }, height=19.0, pad_x=6.0)
+          daw_btn(p, "+4b ►", fn() {
+            s.scroll_beats.set(s.scroll_beats.untracked() + 4.0)
+          }, height=19.0, pad_x=6.0)
+        }} />
       }} />
 
       <ui::Box width={1.0} bg={c_line} rigid />
 
-      // GPU Piano Roll Canvas (56px vertical keyboard + Logic velocity notes + lollipop velocity + CC64)
+      // GPU Piano Roll Canvas (56px vertical keyboard + Logic velocity notes + marquee + drag + velocity + CC64)
       <ui::Box
         grow={1.0}
         fill
@@ -536,6 +555,10 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
         bg={c_lane}
         ref_view={fn(cv : view::View) -> Unit {
           let make_params = fn(tracked : Bool) -> mujica_stage::RollRenderParams {
+            if tracked {
+              let _ = s.sel_ver.get()
+              let _ = s.roll_marquee_ver.get()
+            }
             let proj = if tracked { s.project() } else { s.project_untracked() }
             let cm = if (if tracked { s.roll_color_mode.get() } else { s.roll_color_mode.untracked() }) == 0 {
               mujica_midi::VisualColorMode::ByVelocity
@@ -548,11 +571,19 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
               color_mode: cm,
               pos_secs: if tracked { s.pos_secs.get() } else { s.pos_secs.untracked() },
               selected_note_id: if tracked { s.selected_note_id.get() } else { s.selected_note_id.untracked() },
-              selected_note_ids: [],
+              selected_note_ids: s.selected_note_ids,
               zoom_x: if tracked { s.zoom_x.get() } else { s.zoom_x.untracked() },
               scroll_beats: if tracked { s.scroll_beats.get() } else { s.scroll_beats.untracked() },
               grid_div: if tracked { s.grid_div.get() } else { s.grid_div.untracked() },
               filter_track_id: -1,
+              pitch_offset: if tracked { s.roll_pitch_offset.get() } else { s.roll_pitch_offset.untracked() },
+              hover_pitch: if tracked { s.roll_hover_pitch.get() } else { s.roll_hover_pitch.untracked() },
+              marquee_active: if tracked { s.roll_marquee_active.get() } else { s.roll_marquee_active.untracked() },
+              marquee_x0: s.roll_marquee_x0,
+              marquee_y0: s.roll_marquee_y0,
+              marquee_x1: s.roll_marquee_x1,
+              marquee_y1: s.roll_marquee_y1,
+              tool_mode: if tracked { s.tool_mode.get() } else { s.tool_mode.untracked() },
             }
           }
           let _ = cv.rects(view::Live::By(fn() {
@@ -569,36 +600,279 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
             }
             mujica_stage::build_roll_lines(cw, ch, make_params(true))
           }))
+          let _ = cv.on_wheel_moves(fn(w : view::Wheel) -> Bool {
+            if mujica_stage::has_primary_mod(w.mods) {
+              let factor = if w.dy < 0.0 { 1.15 } else { 0.87 }
+              let nz = s.zoom_x.untracked() * factor
+              let clamped = if nz < 0.35 { 0.35 } else if nz > 4.0 { 4.0 } else { nz }
+              s.zoom_x.set(clamped)
+              return true
+            }
+            if mujica_stage::has_shift_mod(w.mods) || w.dx * w.dx > w.dy * w.dy {
+              let delta_b = (if w.dx != 0.0 { w.dx } else { w.dy }) / 40.0
+              let nb = s.scroll_beats.untracked() + delta_b
+              s.scroll_beats.set(if nb < 0.0 { 0.0 } else { nb })
+              return true
+            }
+            let step = if w.dy < 0.0 { 2 } else if w.dy > 0.0 { -2 } else { 0 }
+            if step != 0 {
+              let next = mujica_midi::clamp_int(s.roll_pitch_offset.untracked() + step, -21, 27)
+              s.roll_pitch_offset.set(next)
+              return true
+            }
+            false
+          })
+          let snap_grid = fn(raw : Int, g : Int) -> Int {
+            if g <= 1 { return raw }
+            if raw >= 0 {
+              ((raw + g / 2) / g) * g
+            } else {
+              -((-raw + g / 2) / g) * g
+            }
+          }
           let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+            let (cw, ch) = cv.laid_size()
+            let params = make_params(false)
+            let proj = params.project
+            let div = if params.grid_div > 0 { params.grid_div } else { 4 }
+            let grid_ticks = if proj.ppq / div > 0 { proj.ppq / div } else { 120 }
+            let mods = hostapi::mods_held()
+            let shift_held = mujica_stage::has_shift_mod(mods)
+            let tool = s.tool_mode.untracked()
             match d.kind {
               view::DragIs::Down => {
-                let (cw, ch) = cv.laid_size()
-                let params = make_params(false)
-                let proj = params.project
+                s.roll_drag_mode = 0
+                s.roll_drag_moved = false
                 let (kind, a, b) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
                 if kind == 0 {
+                  s.roll_drag_mode = 1
                   s.seek_to_tick(a)
-                } else if kind == 1 || kind == 3 {
-                  s.selected_note_id.set(a)
-                  s.press_live_key(b, 92)
-                } else if kind == 2 {
-                  if s.tool_mode.untracked() == 1 {
-                    let div = if params.grid_div > 0 { params.grid_div } else { 4 }
-                    let dur = proj.ppq / div
-                    let next = mujica_midi::add_note_to_project(proj, b, a, if dur > 0 { dur } else { 240 }, 96, s.selected_track_id.untracked())
-                    s.apply_edit(next, "Added \{mujica_midi::pitch_name(b)}")
-                    s.press_live_key(b, 96)
+                } else if kind == 6 {
+                  s.roll_drag_mode = 7
+                  s.roll_drag_anchor_pitch = a
+                  s.roll_hover_pitch.set(a)
+                  s.press_live_key(a, 96)
+                } else if kind == 1 {
+                  if tool == 2 {
+                    let (click_tick, _) = mujica_stage::roll_coords_to_tick_pitch(d.x, d.y, cw, ch, params)
+                    let snapped = snap_grid(click_tick, grid_ticks)
+                    s.split_note_at(a, if snapped > 0 { snapped } else { click_tick })
                   } else {
-                    s.seek_to_tick(a)
+                    if shift_held {
+                      s.toggle_note_selection(a)
+                    } else if !s.is_note_selected(a) {
+                      s.select_single_note(a)
+                    }
+                    s.press_live_key(b, 92)
+                    let (click_tick, click_pitch) = mujica_stage::roll_coords_to_tick_pitch(d.x, d.y, cw, ch, params)
+                    s.begin_live_preview()
+                    s.roll_drag_mode = 2
+                    s.roll_drag_anchor_tick = click_tick
+                    s.roll_drag_anchor_pitch = click_pitch
+                    s.roll_drag_last_dt = 0
+                    s.roll_drag_last_dp = 0
+                  }
+                } else if kind == 3 {
+                  if !s.is_note_selected(a) {
+                    s.select_single_note(a)
+                  }
+                  let (click_tick, _) = mujica_stage::roll_coords_to_tick_pitch(d.x, d.y, cw, ch, params)
+                  s.begin_live_preview()
+                  s.roll_drag_mode = 3
+                  s.roll_drag_anchor_tick = click_tick
+                  s.roll_drag_anchor_pitch = b
+                  s.roll_drag_last_dt = 0
+                } else if kind == 2 {
+                  if tool == 1 {
+                    let cmode = s.roll_chord_mode.untracked()
+                    let tid = s.selected_track_id.untracked()
+                    s.begin_live_preview()
+                    let (next, new_ids) = mujica_midi::add_chord_notes(proj, b, a, grid_ticks, 96, tid, cmode)
+                    s.roll_drag_base = next
+                    s.update_live_preview(next)
+                    s.set_selected_notes(new_ids)
+                    let intervals = mujica_midi::chord_intervals(cmode)
+                    let mut ci = 0
+                    while ci < intervals.length() {
+                      let cp = mujica_midi::clamp_int(b + intervals[ci], 21, 108)
+                      s.press_live_key(cp, 94)
+                      ci += 1
+                    }
+                    s.roll_drag_mode = 8
+                    s.roll_drag_anchor_tick = a + grid_ticks
+                    s.roll_drag_anchor_pitch = b
+                    s.roll_drag_last_dt = 0
+                    s.roll_drag_moved = true
+                  } else {
+                    s.roll_drag_mode = 4
+                    s.roll_marquee_x0 = d.x
+                    s.roll_marquee_y0 = d.y
+                    s.roll_marquee_x1 = d.x
+                    s.roll_marquee_y1 = d.y
+                    s.roll_drag_anchor_tick = a
+                    s.roll_drag_base = proj
+                    if shift_held {
+                      s.roll_marquee_base_ids = s.active_selected_ids()
+                    } else {
+                      s.roll_marquee_base_ids = []
+                      s.clear_note_selection()
+                    }
                   }
                 } else if kind == 4 {
-                  s.selected_note_id.set(a)
-                  s.apply_edit(mujica_midi::set_notes_velocity(proj, [a], b), "Velocity -> \{b}")
+                  s.begin_live_preview()
+                  s.roll_drag_mode = 5
+                  s.roll_drag_moved = true
+                  s.select_single_note(a)
+                  s.update_live_preview(mujica_midi::set_notes_velocity(proj, [a], b))
                 } else if kind == 5 {
-                  s.apply_edit(mujica_midi::set_sustain_point(proj, a, b, s.selected_track_id.untracked()), "CC64 Sustain -> \{b}")
+                  s.begin_live_preview()
+                  s.roll_drag_mode = 6
+                  s.roll_drag_moved = true
+                  s.roll_drag_sus_val = b
+                  s.update_live_preview(mujica_midi::set_sustain_point(proj, a, b, s.selected_track_id.untracked()))
                 }
               }
-              _ => ()
+              view::DragIs::Moved => {
+                if s.roll_drag_mode == 1 {
+                  let (tick, _) = mujica_stage::roll_coords_to_tick_pitch(d.x, d.y, cw, ch, params)
+                  s.seek_to_tick(tick)
+                } else if s.roll_drag_mode == 2 {
+                  let (cur_tick, cur_pitch) = mujica_stage::roll_coords_to_tick_pitch(d.x, d.y, cw, ch, params)
+                  let raw_dt = cur_tick - s.roll_drag_anchor_tick
+                  let dt = if shift_held { raw_dt } else { snap_grid(raw_dt, grid_ticks) }
+                  let dp = cur_pitch - s.roll_drag_anchor_pitch
+                  if dt != s.roll_drag_last_dt || dp != s.roll_drag_last_dp {
+                    if dp != s.roll_drag_last_dp {
+                      s.press_live_key(cur_pitch, 88)
+                    }
+                    s.roll_drag_last_dt = dt
+                    s.roll_drag_last_dp = dp
+                    s.roll_drag_moved = true
+                    let ids = s.active_selected_ids()
+                    let next = mujica_midi::move_notes(s.roll_drag_base, ids, dt, dp)
+                    s.update_live_preview(next)
+                  }
+                } else if s.roll_drag_mode == 3 {
+                  let (cur_tick, _) = mujica_stage::roll_coords_to_tick_pitch(d.x, d.y, cw, ch, params)
+                  let raw_dt = cur_tick - s.roll_drag_anchor_tick
+                  let dt = if shift_held { raw_dt } else { snap_grid(raw_dt, grid_ticks) }
+                  if dt != s.roll_drag_last_dt {
+                    s.roll_drag_last_dt = dt
+                    s.roll_drag_moved = true
+                    let ids = s.active_selected_ids()
+                    let next = mujica_midi::resize_notes(s.roll_drag_base, ids, dt, 60)
+                    s.update_live_preview(next)
+                  }
+                } else if s.roll_drag_mode == 4 {
+                  let dx = d.x - s.roll_marquee_x0
+                  let dy = d.y - s.roll_marquee_y0
+                  if dx * dx + dy * dy >= 16.0 {
+                    s.roll_drag_moved = true
+                    s.roll_marquee_x1 = d.x
+                    s.roll_marquee_y1 = d.y
+                    if !s.roll_marquee_active.untracked() {
+                      s.roll_marquee_active.set(true)
+                    }
+                    s.roll_marquee_ver.set(s.roll_marquee_ver.untracked() + 1)
+                    let hit_ids = mujica_stage::roll_notes_in_marquee(
+                      s.roll_marquee_x0, s.roll_marquee_y0, d.x, d.y, cw, ch, params
+                    )
+                    if s.roll_marquee_base_ids.length() > 0 {
+                      let merged : Array[Int] = []
+                      let mut bi = 0
+                      while bi < s.roll_marquee_base_ids.length() {
+                        merged.push(s.roll_marquee_base_ids[bi])
+                        bi += 1
+                      }
+                      let mut hi = 0
+                      while hi < hit_ids.length() {
+                        let id = hit_ids[hi]
+                        let mut dup = false
+                        let mut mi = 0
+                        while mi < merged.length() {
+                          if merged[mi] == id { dup = true }
+                          mi += 1
+                        }
+                        if !dup { merged.push(id) }
+                        hi += 1
+                      }
+                      s.set_selected_notes(merged)
+                    } else {
+                      s.set_selected_notes(hit_ids)
+                    }
+                  }
+                } else if s.roll_drag_mode == 5 {
+                  let (kind, a, b) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
+                  if kind == 4 {
+                    s.select_single_note(a)
+                    s.update_live_preview(mujica_midi::set_notes_velocity(s.project_val, [a], b))
+                  }
+                } else if s.roll_drag_mode == 6 {
+                  let (kind, a, _) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
+                  if kind == 5 {
+                    s.update_live_preview(mujica_midi::set_sustain_point(s.project_val, a, s.roll_drag_sus_val, s.selected_track_id.untracked()))
+                  }
+                } else if s.roll_drag_mode == 7 {
+                  let (kind, a, _) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
+                  if kind == 6 && a != s.roll_drag_anchor_pitch {
+                    s.roll_drag_anchor_pitch = a
+                    s.roll_hover_pitch.set(a)
+                    s.press_live_key(a, 92)
+                  }
+                } else if s.roll_drag_mode == 8 {
+                  let (cur_tick, _) = mujica_stage::roll_coords_to_tick_pitch(d.x, d.y, cw, ch, params)
+                  let raw_dt = cur_tick - s.roll_drag_anchor_tick
+                  let dt = snap_grid(raw_dt, grid_ticks)
+                  if dt != s.roll_drag_last_dt && dt >= 0 {
+                    s.roll_drag_last_dt = dt
+                    let ids = s.active_selected_ids()
+                    let next = mujica_midi::resize_notes(s.roll_drag_base, ids, dt, 60)
+                    s.update_live_preview(next)
+                  }
+                }
+              }
+              view::DragIs::Up | view::DragIs::Off => {
+                let mode = s.roll_drag_mode
+                let moved = s.roll_drag_moved
+                s.roll_drag_mode = 0
+                s.roll_drag_moved = false
+                if s.roll_marquee_active.untracked() {
+                  s.roll_marquee_active.set(false)
+                  s.roll_marquee_ver.set(s.roll_marquee_ver.untracked() + 1)
+                }
+                if s.roll_hover_pitch.untracked() >= 0 {
+                  s.roll_hover_pitch.set(-1)
+                }
+                if mode == 2 {
+                  if moved {
+                    let n = s.active_selected_ids().length()
+                    s.commit_live_preview("Moved \{n} note(s)")
+                  } else {
+                    s.history.commit_preview()
+                  }
+                } else if mode == 3 {
+                  if moved {
+                    let n = s.active_selected_ids().length()
+                    s.commit_live_preview("Resized \{n} note(s)")
+                  } else {
+                    s.history.commit_preview()
+                  }
+                } else if mode == 4 {
+                  if moved {
+                    let n = s.active_selected_ids().length()
+                    s.status_msg.set("Marquee selected \{n} note(s)")
+                  } else {
+                    s.seek_to_tick(s.roll_drag_anchor_tick)
+                  }
+                } else if mode == 5 {
+                  s.commit_live_preview("Painted note velocity")
+                } else if mode == 6 {
+                  s.commit_live_preview("Edited CC64 Sustain lane")
+                } else if mode == 8 {
+                  let n = s.active_selected_ids().length()
+                  s.commit_live_preview(if n > 1 { "Drew chord (\{n} notes) at \{mujica_midi::pitch_name(s.roll_drag_anchor_pitch)}" } else { "Drew \{mujica_midi::pitch_name(s.roll_drag_anchor_pitch)}" })
+                }
+              }
             }
           })
         }}

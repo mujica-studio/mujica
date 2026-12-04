@@ -114,3 +114,58 @@ test "daw_transport_and_editing_undo_redo" {
   worker.close()
   t.dispose()
 }
+
+test "daw_piano_roll_v05_deep_editing_inspector" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // Verify v0.5.0 Piano Roll inspector controls
+  debug_assert(t.find("QUANTIZE & CHORD").is_some(), "Quantize & Chord section visible")
+  debug_assert(t.find("VIEW").is_some(), "Pitch viewport label visible")
+
+  // Select All -> Duplicate -> Legato -> Humanize -> Invert -> Vel+ -> Oct↑ -> Fit
+  t.click(view::Role::Button, label="All")
+  t.frame(ms=16.0)
+  debug_assert(t.find("notes selected").is_some(), "Multi-note selection count shown")
+
+  t.click(view::Role::Button, label="Dup")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Duplicated").is_some(), "Notes duplicated")
+
+  t.click(view::Role::Button, label="Legato")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Legato applied").is_some(), "Legato applied")
+
+  t.click(view::Role::Button, label="Human")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Humanized").is_some(), "Humanize applied")
+
+  t.click(view::Role::Button, label="Inv")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Inverted pitch").is_some(), "Pitch inversion applied")
+
+  t.click(view::Role::Button, label="Vel+")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Velocity +10").is_some(), "Velocity scaled +10")
+
+  t.click(view::Role::Button, label="Oct↑")
+  t.frame(ms=16.0)
+  t.click(view::Role::Button, label="Fit")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Fitted Piano Roll").is_some(), "Pitch viewport auto-fitted")
+
+  // Switch Chord Pencil mode to Maj7
+  t.click(view::Role::Button, label="M7")
+  t.frame(ms=16.0)
+
+  worker.close()
+  t.dispose()
+}

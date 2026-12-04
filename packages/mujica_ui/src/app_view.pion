@@ -39,12 +39,88 @@ pub fn build_view(
     if ui::key_catching() {
       return false
     }
+    let ch = mujica_stage::normalize_key_char(k.code)
+    let primary = mujica_stage::has_primary_mod(k.mods)
+    let shift = mujica_stage::has_shift_mod(k.mods)
+
+    // Primary modifier DAW shortcuts (Ctrl/Cmd + Z/Y/A/D)
+    if primary {
+      if ch == 122 { // Ctrl/Cmd+Z or Ctrl/Cmd+Shift+Z
+        if shift { s.redo() } else { s.undo() }
+        return true
+      }
+      if ch == 121 { // Ctrl/Cmd+Y
+        s.redo()
+        return true
+      }
+      if ch == 97 { // Ctrl/Cmd+A -> Select All Notes
+        s.select_all_notes()
+        return true
+      }
+      if ch == 100 { // Ctrl/Cmd+D -> Duplicate Selected Notes
+        s.duplicate_selected_notes()
+        return true
+      }
+    }
+
     if mujica_stage::is_space_key(k.code) {
       s.toggle_play()
       return true
     }
     if mujica_stage::is_escape_key(k.code) {
-      s.stop_or_rewind()
+      if s.active_selected_ids().length() > 0 && !s.playing.untracked() {
+        s.clear_note_selection()
+      } else {
+        s.stop_or_rewind()
+      }
+      return true
+    }
+    if mujica_stage::is_delete_key(k.code) {
+      if s.active_selected_ids().length() > 0 {
+        s.delete_selected_notes()
+        return true
+      }
+    }
+    if mujica_stage::is_arrow_up(k.code) {
+      if s.active_selected_ids().length() > 0 {
+        s.nudge_selected_notes(0, if shift { 12 } else { 1 })
+        return true
+      }
+    }
+    if mujica_stage::is_arrow_down(k.code) {
+      if s.active_selected_ids().length() > 0 {
+        s.nudge_selected_notes(0, if shift { -12 } else { -1 })
+        return true
+      }
+    }
+    if mujica_stage::is_arrow_left(k.code) {
+      if s.active_selected_ids().length() > 0 {
+        let ppq = s.project_val.ppq
+        let div = if s.grid_div.untracked() > 0 { s.grid_div.untracked() } else { 4 }
+        let step = if shift { ppq } else if ppq / div > 0 { ppq / div } else { 120 }
+        s.nudge_selected_notes(-step, 0)
+        return true
+      }
+    }
+    if mujica_stage::is_arrow_right(k.code) {
+      if s.active_selected_ids().length() > 0 {
+        let ppq = s.project_val.ppq
+        let div = if s.grid_div.untracked() > 0 { s.grid_div.untracked() } else { 4 }
+        let step = if shift { ppq } else if ppq / div > 0 { ppq / div } else { 120 }
+        s.nudge_selected_notes(step, 0)
+        return true
+      }
+    }
+    if !primary && k.code == 49 { // '1' -> Pointer
+      s.tool_mode.set(0)
+      return true
+    }
+    if !primary && k.code == 50 { // '2' -> Pencil
+      s.tool_mode.set(1)
+      return true
+    }
+    if !primary && k.code == 51 { // '3' -> Scissors
+      s.tool_mode.set(2)
       return true
     }
     if mujica_stage::is_record_key(k.code) {
@@ -55,15 +131,6 @@ pub fn build_view(
       s.set_live_sustain(!s.live_sustain.untracked())
       return true
     }
-    if mujica_stage::is_delete_key(k.code) {
-      let nid = s.selected_note_id.untracked()
-      if nid >= 0 {
-        s.apply_edit(mujica_midi::delete_note_by_id(s.project_val, nid), "Deleted note #\{nid}")
-        s.selected_note_id.set(-1)
-        return true
-      }
-    }
-    let ch = mujica_stage::normalize_key_char(k.code)
     if ch == 121 { // 'y' -> Library
       s.library_open.set(!s.library_open.untracked())
       return true
