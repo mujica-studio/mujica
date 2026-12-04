@@ -29,6 +29,14 @@ pub fn build_view(
     s.handle_worker_event(ev)
   })
 
+  // Wave 4 (v0.8.0): Drag-and-drop (.mid/.mujica/.json) + Live WebMIDI hardware input bridges
+  ui::on_message_said("drop", fn(meta_json : String, opt_bytes : Option[Bytes]) -> Bool {
+    s.handle_drop_message(meta_json, opt_bytes)
+  })
+  ui::on_message_said("webmidi", fn(payload : String, _ : Option[Bytes]) -> Bool {
+    s.handle_webmidi_message(payload)
+  })
+
   // 60Hz deterministic frame loop for playback scheduling, meter decay, and live trails
   let _ = root.while_active_every(16.0, fn() -> Unit {
     s.step_frame(0.016)
@@ -43,8 +51,16 @@ pub fn build_view(
     let primary = mujica_stage::has_primary_mod(k.mods)
     let shift = mujica_stage::has_shift_mod(k.mods)
 
-    // Primary modifier DAW shortcuts (Ctrl/Cmd + Z/Y/A/D)
+    // Primary modifier DAW shortcuts (Ctrl/Cmd + S/O/Z/Y/A/D)
     if primary {
+      if ch == 115 { // Ctrl/Cmd+S -> Save .mujica.json Project
+        s.save_project()
+        return true
+      }
+      if ch == 111 { // Ctrl/Cmd+O -> Open .mid / .mujica File
+        s.open_file_picker()
+        return true
+      }
       if ch == 122 { // Ctrl/Cmd+Z or Ctrl/Cmd+Shift+Z
         if shift { s.redo() } else { s.undo() }
         return true

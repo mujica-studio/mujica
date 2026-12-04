@@ -23,7 +23,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-be
 </head><body>
 <canvas id="c"></canvas>
 <textarea id="ime"></textarea>
-<div id="boot">Loading Mujica Studio v0.7.0 (Slate Dark DAW · VST3 Rack · 24-bit Stems · 1080p Video · A320U.sf2)…</div>
+<div id="boot">Loading Mujica Studio v0.8.0 (Slate Dark DAW · Open/Save .mid/.mujica · Live WebMIDI · Stereo Bus · A320U.sf2)…</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>Mujica Studio requires JavaScript, WebGL2, and Web Audio.</noscript>
 <script src="./host.js"></script>
@@ -49,8 +49,15 @@ synth.onStatus = (msg) => showToast(msg);
 
 const midi = window.__mujicaMidi = new MujicaMidiBridge(
   synth,
-  null,
+  (ev) => {
+    window.__mbhost?.post?.("webmidi", JSON.stringify(ev));
+  },
   (info) => {
+    const dev = info.inputs[0] || info.outputs[0] || "";
+    window.__mbhost?.post?.(
+      "webmidi",
+      JSON.stringify({ type: "DEV", device: dev, inputs: info.inputs.length, outputs: info.outputs.length })
+    );
     if (info.inputs.length > 0 || info.outputs.length > 0) {
       showToast(`WebMIDI: ${info.inputs.length} in · ${info.outputs.length} out`);
     }
@@ -70,7 +77,7 @@ const unlockAudio = () => {
 window.addEventListener("pointerdown", unlockAudio, { passive: true });
 window.addEventListener("keydown", unlockAudio, { passive: true });
 
-// Drag-and-drop SoundFont2 (.sf2) loading right onto the WebGL2 canvas
+// Drag-and-drop SoundFont2 (.sf2), MIDI (.mid/.midi), and Mujica project (.mujica/.json) loading
 window.loadSoundFontFile = async (file) => {
   const buf = await file.arrayBuffer();
   const res = synth.loadSoundFont(buf, file.name);
@@ -103,8 +110,20 @@ window.addEventListener("drop", async (e) => {
     } catch (err) {
       showToast(`SF2 load failed: ${err?.message || err}`);
     }
+  } else if (/\.(mid|midi|mujica|json)$/i.test(file.name)) {
+    try {
+      const buf = await file.arrayBuffer();
+      window.__mbhost?.post?.(
+        "drop",
+        JSON.stringify({ name: file.name, type: file.type || "", size: file.size || buf.byteLength }),
+        new Uint8Array(buf)
+      );
+      showToast(`Loading ${file.name}…`);
+    } catch (err) {
+      showToast(`Import failed: ${err?.message || err}`);
+    }
   } else {
-    showToast(`Drop a .sf2 SoundFont2 bank to swap the Web Audio synth engine`);
+    showToast(`Drop a .mid, .mujica, .json, or .sf2 file to load into Mujica Studio`);
   }
 });
 

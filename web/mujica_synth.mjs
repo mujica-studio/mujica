@@ -344,12 +344,49 @@ export class MujicaPianoSynth {
       bank: i === 9 ? 128 : 0,
       program: 0,
       volume: 1.0,
+      expression: 1.0,
+      pan: 0.0,
+      reverbSend: 0.24,
       sustain: false,
+      bus: null,
     }));
     this.sf2 = null;
     this.sf2BufferCache = new Map(); // sampleId -> AudioBuffer
     this.midiBridge = null;
     this.onStatus = null;
+  }
+
+  _ensureChannelBus(ctx, chIdx) {
+    const ch = this.channels[chIdx & 15];
+    if (ch.bus) return ch.bus;
+    const input = ctx.createGain();
+    input.gain.value = Math.max(0.0001, ch.volume * ch.expression);
+    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    const wetSend = ctx.createGain();
+    wetSend.gain.value = ch.reverbSend;
+    if (panner) {
+      panner.pan.value = ch.pan;
+      input.connect(panner);
+      panner.connect(this.master);
+      panner.connect(wetSend);
+    } else {
+      input.connect(this.master);
+      input.connect(wetSend);
+    }
+    wetSend.connect(this.reverb);
+    ch.bus = { input, panner, wetSend };
+    return ch.bus;
+  }
+
+  _syncChannelBus(chIdx) {
+    const ch = this.channels[chIdx & 15];
+    if (!ch.bus || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    ch.bus.input.gain.setTargetAtTime(Math.max(0.0001, ch.volume * ch.expression), now, 0.015);
+    if (ch.bus.panner) {
+      ch.bus.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, ch.pan)), now, 0.015);
+    }
+    ch.bus.wetSend.gain.setTargetAtTime(Math.max(0, Math.min(1, ch.reverbSend)), now, 0.02);
   }
 
   ensure() {
@@ -422,8 +459,16 @@ export class MujicaPianoSynth {
   }
 
   setChannelVolume(channel, pct) {
-    const ch = this.channels[channel & 15];
+    const chIdx = channel & 15;
+    const ch = this.channels[chIdx];
     ch.volume = Math.max(0, Math.min(1.5, pct / 100));
+    this._syncChannelBus(chIdx);
+  }
+
+  setChannelPan(channel, panVal) {
+    const chIdx = channel & 15;
+    this.channels[chIdx].pan = Math.max(-1, Math.min(1, panVal));
+    this._syncChannelBus(chIdx);
   }
 
   setMasterVolume(pct) {
@@ -435,13 +480,22 @@ export class MujicaPianoSynth {
 
   controlChange(channel, controller, value) {
     const chIdx = channel & 15;
-    if (this.midiBridge) this.midiBridge.sendOut([0xB0 | chIdx, controller & 127, value & 127]);
+    const v = value & 127;
+    if (this.midiBridge) this.midiBridge.sendOut([0xB0 | chIdx, controller & 127, v]);
     if (controller === 64) {
-      this.setSustain(value >= 64, chIdx);
+      this.setSustain(v >= 64, chIdx);
     } else if (controller === 7) {
-      this.setChannelVolume(chIdx, Math.round((value / 100) * 100));
+      this.setChannelVolume(chIdx, Math.round((v / 100) * 100));
+    } else if (controller === 10) {
+      this.setChannelPan(chIdx, (v - 64) / 63);
+    } else if (controller === 11) {
+      this.channels[chIdx].expression = Math.max(0.05, v / 127);
+      this._syncChannelBus(chIdx);
+    } else if (controller === 91) {
+      this.channels[chIdx].reverbSend = Math.max(0, Math.min(0.85, (v / 127) * 0.72));
+      this._syncChannelBus(chIdx);
     } else if (controller === 0) {
-      this.channels[chIdx].bank = value & 127;
+      this.channels[chIdx].bank = v;
     }
   }
 
@@ -502,10 +556,10 @@ export class MujicaPianoSynth {
     const layerNorm = 1 / Math.sqrt(zones.length);
 
     const sources = [];
+    const bus = this._ensureChannelBus(ctx, chIdx);
     const voiceEnv = ctx.createGain();
     voiceEnv.gain.setValueAtTime(1.0, now);
-    voiceEnv.connect(this.master);
-    voiceEnv.connect(this.reverb);
+    voiceEnv.connect(bus.input);
     let maxRelease = 0.24;
 
     for (const zone of zones) {
@@ -532,8 +586,9 @@ export class MujicaPianoSynth {
       }
 
       // SF2 spec / FluidSynth / RustySynth attenuation scale (0.4 * centibels -> dB)
+      // Channel volume & expression live dynamically on the per-channel mix bus!
       const attenDb = Math.max(0, (zone.attenuation || 0) * 0.04);
-      const peakAmp = 0.72 * layerNorm * Math.pow(v, 1.18) * ch.volume * Math.pow(10, -attenDb / 20);
+      const peakAmp = 0.72 * layerNorm * Math.pow(v, 1.18) * Math.pow(10, -attenDb / 20);
 
       // SF2 Filter cutoff (default 13500 cents = ~19.9 kHz) modulated mildly by velocity
       const fcCents = zone.initialFilterFc !== undefined ? zone.initialFilterFc : 13500;
@@ -608,7 +663,7 @@ export class MujicaPianoSynth {
     const now = ctx.currentTime;
     const freq = midiToHz(pitch);
     const v = Math.max(0.08, Math.min(1.0, (vel || 96) / 127));
-    const amp = 0.24 * Math.pow(v, 1.35) * ch.volume * Math.max(0.45, 1.15 - (pitch - 21) / 110);
+    const amp = 0.24 * Math.pow(v, 1.35) * Math.max(0.45, 1.15 - (pitch - 21) / 110);
 
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
@@ -648,14 +703,13 @@ export class MujicaPianoSynth {
     o2.connect(g2); g2.connect(filter);
     o3.connect(g3); g3.connect(filter);
 
+    const bus = this._ensureChannelBus(ctx, chIdx);
     filter.connect(env);
     if (pan) {
       env.connect(pan);
-      pan.connect(this.master);
-      pan.connect(this.reverb);
+      pan.connect(bus.input);
     } else {
-      env.connect(this.master);
-      env.connect(this.reverb);
+      env.connect(bus.input);
     }
 
     o1.start(now); o2.start(now); o3.start(now);

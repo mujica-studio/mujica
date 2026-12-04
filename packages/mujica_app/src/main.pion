@@ -176,7 +176,7 @@ fn run_engine_e2e(world : World) -> Int {
   let _ = proc::child_terminate_tree(world, child)
   proc::child_close(world, child)
   if got_ready && got_meter && got_bounce_ok && got_stems_ok && got_video_ok {
-    hostapi::log("E2E PASS v0.7.0: ready(sr=\{ready_sr}, sfs=\{ready_sfs}) + meter + WAV(\{wav_path}) + Stems(\{stems_dir}) + Video(\{video_path})")
+    hostapi::log("E2E PASS v0.8.0: ready(sr=\{ready_sr}, sfs=\{ready_sfs}) + meter + WAV(\{wav_path}) + Stems(\{stems_dir}) + Video(\{video_path})")
     0
   } else {
     hostapi::log("E2E FAIL: ready=\{got_ready} meter=\{got_meter} bounce=\{got_bounce_ok} stems=\{got_stems_ok} video=\{got_video_ok}")

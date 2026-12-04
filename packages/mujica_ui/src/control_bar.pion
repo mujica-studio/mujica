@@ -222,12 +222,15 @@ pub fn build_toolbar(parent : view::View, s : DawState) -> Unit {
     bg={c_panel}
     rigid
     ref_view={fn(p : view::View) {
+      daw_toolbar_item(p, "Open", fn() { s.open_file_picker() })
+      daw_toolbar_item(p, "Save", fn() { s.save_project() })
+      daw_vsep(p, h=14.0)
       daw_toolbar_item(p, "Demo: Nocturne", fn() { s.select_demo(0) }, active_by=fn() { s.demo_idx.get() == 0 })
       daw_toolbar_item(p, "Moonlight", fn() { s.select_demo(1) }, active_by=fn() { s.demo_idx.get() == 1 })
       daw_toolbar_item(p, "Etude", fn() { s.select_demo(2) }, active_by=fn() { s.demo_idx.get() == 2 })
       daw_vsep(p, h=14.0)
       daw_toolbar_item(p, "Quantize", fn() { s.quantize_selected() })
-      daw_toolbar_item(p, "Split at Playhead", fn() { s.split_at_playhead() })
+      daw_toolbar_item(p, "Split", fn() { s.split_at_playhead() })
       daw_toolbar_item(p, "New Track", fn() { s.add_new_track() })
       daw_toolbar_item(p, "Undo", fn() { s.undo() })
       daw_toolbar_item(p, "Redo", fn() { s.redo() })
@@ -290,7 +293,7 @@ pub fn build_status_bar(parent : view::View, s : DawState) -> Unit {
     <ui::Text
       text_by={fn() {
         let u = s.undo_label.get()
-        if u != "" { "Last: \{u}" } else { "Mujica Studio v0.7.0" }
+        if u != "" { "Last: \{u}" } else { "Mujica Studio v0.8.0" }
       }}
       size={10.0}
       weight={400}

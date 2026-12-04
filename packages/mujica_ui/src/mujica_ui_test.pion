@@ -269,3 +269,74 @@ test "daw_v07_multitrack_vst_rack_stems_and_video_export" {
   worker.close()
   t.dispose()
 }
+
+test "daw_v08_save_open_drop_mid_mujica_and_live_webmidi" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // 1. Save current project (.mujica.json) & export SMF (.mid) & Bounce WAV
+  t.click(view::Role::Button, label="Save")
+  t.frame(ms=16.0)
+  debug_assert(t.find(".mujica.json").is_some(), "Save encoded/saved .mujica.json project")
+
+  t.click(view::Role::Button, label="MIDI")
+  t.frame(ms=16.0)
+  debug_assert(t.find("SMF Type 1").is_some(), "MIDI export produced SMF Type 1")
+
+  // 2. Drag-and-drop a real binary SMF (.mid) file encoded from Moonlight demo
+  let moon = mujica_midi::demo_by_index(1)
+  let smf_bytes = mujica_midi::encode_smf_bytes(moon)
+  t.post("drop", "{\"name\":\"Moonlight_Custom.mid\",\"size\":0}", bytes=smf_bytes)
+  t.frame(ms=16.0)
+  debug_assert(t.find("Imported MIDI 'Moonlight_Custom.mid'").is_some(), "Dropped .mid imported cleanly")
+
+  // Undo restores previous Nocturne project
+  t.click(view::Role::Button, label="Undo")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Undo: Imported MIDI").is_some(), "Undo reverted imported MIDI")
+
+  // 3. Open .mujica.json via native/web file picker (`t.picks` + Open button)
+  let etude = mujica_midi::demo_by_index(2)
+  let proj_json = mujica_midi::encode_project_json(etude)
+  let sb = StringBuilder::new()
+  sb.write_string(proj_json)
+  let json_bytes = sb.to_bytes()
+  t.picks([("etude-session.mujica", json_bytes)])
+  t.click(view::Role::Button, label="Open")
+  t.frame(ms=16.0)
+  t.frame(ms=16.0)
+  debug_assert(t.find("Opened '").is_some(), "File picker loaded .mujica JSON project")
+
+  // 4. Live WebMIDI hardware device connect + note-on/off + CC64 sustain recording
+  t.post("webmidi", "{\"type\":\"DEV\",\"device\":\"Yamaha P-125\",\"inputs\":1,\"outputs\":1}")
+  t.frame(ms=16.0)
+  debug_assert(t.find("WebMIDI: Yamaha P-125").is_some(), "Status bar displays connected WebMIDI hardware")
+
+  // Start Rec and send WebMIDI notes + sustain
+  t.click(view::Role::Button, label="Rec")
+  t.frame(ms=16.0)
+  t.post("webmidi", "{\"type\":\"CC\",\"channel\":0,\"controller\":64,\"value\":127}")
+  t.post("webmidi", "{\"type\":\"ON\",\"channel\":0,\"pitch\":64,\"velocity\":108}")
+  t.frame(ms=16.0)
+  debug_assert(t.find("CC64 ON").is_some(), "WebMIDI CC64 reflected in transport indicator")
+  debug_assert(t.find("WebMIDI In E4").is_some(), "WebMIDI note-on triggered live audition status")
+  t.frame(ms=120.0)
+  t.post("webmidi", "{\"type\":\"OFF\",\"channel\":0,\"pitch\":64}")
+  t.post("webmidi", "{\"type\":\"CC\",\"channel\":0,\"controller\":64,\"value\":0}")
+  t.frame(ms=16.0)
+  t.click(view::Role::Button, label="Rec")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Recorded ").is_some(), "WebMIDI notes committed to track on Rec stop")
+
+  worker.close()
+  t.dispose()
+}
+

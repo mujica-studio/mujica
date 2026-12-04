@@ -5,6 +5,7 @@
 //   plugins including Kontakt 8, SoundFont2 `.sf2` library, hardware MIDI ports, 24-bit WAV bounce)
 // - Seamless fallback to Web Audio / SF2 / WebMIDI in browser preview (`mujica_web`).
 
+import "hostapi"
 import "signals"
 import "ui"
 import "mujica_midi"
@@ -419,11 +420,13 @@ pub fn DawState::slot_peak(self : DawState, slot : Int) -> Double {
 pub fn DawState::sync_project_to_engine(self : DawState) -> Unit {
   let json = mujica_midi::encode_project_json(self.project_val)
   let _ = self.worker.send(mujica_synth::Cmd::EngineLoadProjectJson(json))
-  // Keep Web SoundFont2 / GM channel programs synchronized per track's MIDI channel
+  // Keep Web SoundFont2 / GM channel programs, volumes, and stereo pan synchronized per track
   let mut i = 0
   while i < self.project_val.tracks.length() {
     let tr = self.project_val.tracks[i]
     let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(tr.channel, tr.bank, tr.program))
+    let vol_pct = mujica_midi::clamp_int((tr.volume * 100.0).round().to_int(), 0, 150)
+    let _ = self.worker.send(mujica_synth::Cmd::TrackVolume(tr.channel, vol_pct))
     i += 1
   }
 }
@@ -1329,24 +1332,400 @@ pub fn DawState::seq_commit_to_track(self : DawState) -> Unit {
   }
 }
 
+fn string_to_utf8_bytes(s : String) -> Bytes {
+  let sb = StringBuilder::new()
+  sb.write_string(s)
+  sb.to_bytes()
+}
+
+fn bytes_to_utf8_string(data : Bytes) -> String {
+  let sb = StringBuilder::new()
+  let mut i = 0
+  while i < data.length() {
+    sb.write_byte(data[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+fn ascii_lower_byte(b : Int) -> Int {
+  if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+fn project_file_slug(title : String) -> String {
+  let raw = string_to_utf8_bytes(title)
+  let sb = StringBuilder::new()
+  let mut last_dash = true
+  let mut len = 0
+  let mut i = 0
+  while i < raw.length() && len < 48 {
+    let c = ascii_lower_byte(raw[i].to_int())
+    let is_alnum = (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+    if is_alnum {
+      sb.write_byte(c.to_byte())
+      last_dash = false
+      len += 1
+    } else if !last_dash {
+      sb.write_byte(45.to_byte())
+      last_dash = true
+      len += 1
+    }
+    i += 1
+  }
+  let res = sb.to_string()
+  if res == "" || res == "-" { "mujica-project" } else { res }
+}
+
+fn ends_with_ci(name : String, suffix : String) -> Bool {
+  let nb = string_to_utf8_bytes(name)
+  let sb = string_to_utf8_bytes(suffix)
+  if sb.length() > nb.length() { return false }
+  let off = nb.length() - sb.length()
+  let mut i = 0
+  while i < sb.length() {
+    if ascii_lower_byte(nb[off + i].to_int()) != ascii_lower_byte(sb[i].to_int()) {
+      return false
+    }
+    i += 1
+  }
+  true
+}
+
+fn strip_file_extension(name : String) -> String {
+  let nb = string_to_utf8_bytes(name)
+  let mut dot = nb.length()
+  let mut i = nb.length() - 1
+  while i > 0 {
+    let c = nb[i].to_int()
+    if c == 47 || c == 92 { break }
+    if c == 46 {
+      dot = i
+      break
+    }
+    i -= 1
+  }
+  let mut start = 0
+  let mut j = 0
+  while j < dot {
+    let c = nb[j].to_int()
+    if c == 47 || c == 92 { start = j + 1 }
+    j += 1
+  }
+  let sb = StringBuilder::new()
+  let mut k = start
+  while k < dot {
+    sb.write_byte(nb[k])
+    k += 1
+  }
+  let out = sb.to_string()
+  if out == "" { "Imported MIDI" } else { out }
+}
+
+fn json_extract_str(raw : String, key : String) -> String {
+  let pat = string_to_utf8_bytes("\"\{key}\"")
+  let src = string_to_utf8_bytes(raw)
+  let n = src.length()
+  let m = pat.length()
+  let mut i = 0
+  while i + m < n {
+    let mut ok = true
+    let mut k = 0
+    while k < m {
+      if src[i + k] != pat[k] { ok = false; break }
+      k += 1
+    }
+    if ok {
+      let mut p = i + m
+      while p < n && (src[p].to_int() == 32 || src[p].to_int() == 58 || src[p].to_int() == 9) {
+        p += 1
+      }
+      if p < n && src[p].to_int() == 34 {
+        p += 1
+        let sb = StringBuilder::new()
+        while p < n && src[p].to_int() != 34 {
+          if src[p].to_int() == 92 && p + 1 < n {
+            p += 1
+          }
+          sb.write_byte(src[p])
+          p += 1
+        }
+        return sb.to_string()
+      }
+    }
+    i += 1
+  }
+  ""
+}
+
+fn json_extract_int(raw : String, key : String, fallback : Int) -> Int {
+  let pat = string_to_utf8_bytes("\"\{key}\"")
+  let src = string_to_utf8_bytes(raw)
+  let n = src.length()
+  let m = pat.length()
+  let mut i = 0
+  while i + m < n {
+    let mut ok = true
+    let mut k = 0
+    while k < m {
+      if src[i + k] != pat[k] { ok = false; break }
+      k += 1
+    }
+    if ok {
+      let mut p = i + m
+      while p < n && (src[p].to_int() == 32 || src[p].to_int() == 58 || src[p].to_int() == 9) {
+        p += 1
+      }
+      let mut sign = 1
+      if p < n && src[p].to_int() == 45 {
+        sign = -1
+        p += 1
+      }
+      let mut acc = 0
+      let mut any = false
+      while p < n {
+        let d = src[p].to_int()
+        if d >= 48 && d <= 57 {
+          acc = acc * 10 + (d - 48)
+          any = true
+          p += 1
+        } else {
+          break
+        }
+      }
+      if any { return acc * sign }
+    }
+    i += 1
+  }
+  fallback
+}
+
+pub fn DawState::load_imported_project(self : DawState, proj : mujica_midi::Project, prefix : String) -> Unit {
+  self.playing.set(false)
+  self.recording.set(false)
+  self.count_in_beats_left.set(0)
+  self.pos_secs.set(0.0)
+  let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+  self.history.push_undo(self.project_val)
+  self.project_val = proj
+  self.track_inst_names.clear()
+  self.track_inst_is_vst.clear()
+  let mut ti = 0
+  while ti < proj.tracks.length() {
+    let tr = proj.tracks[ti]
+    if tr.plugins.length() > 0 {
+      self.track_inst_names.push(tr.plugins[0].name)
+      self.track_inst_is_vst.push(true)
+    } else {
+      self.track_inst_names.push(mujica_midi::gm_program_name(tr.channel, tr.program))
+      self.track_inst_is_vst.push(false)
+    }
+    ti += 1
+  }
+  self.bpm_val.set(proj.bpm)
+  self.split_pitch.set(proj.split_pitch)
+  self.selected_track_id.set(if proj.tracks.length() > 0 { proj.tracks[0].id } else { 0 })
+  self.selected_region_id.set(if proj.regions.length() > 0 { proj.regions[0].id } else { -1 })
+  self.select_single_note(if proj.notes.length() > 0 { proj.notes[0].id } else { -1 })
+  self.demo_idx.set(-1)
+  self.bump_project()
+  self.library_ver.set(self.library_ver.untracked() + 1)
+  self.roll_fit_pitch()
+  self.recount_active_plugins()
+  let msg = "\{prefix} (\{proj.tracks.length()} tracks · \{proj.notes.length()} notes · \{proj.bpm.round().to_int()} BPM)"
+  self.undo_label.set(msg)
+  self.status_msg.set(msg)
+  self.sync_project_to_engine()
+}
+
+pub fn DawState::import_file_bytes(self : DawState, name : String, data : Bytes) -> Bool {
+  if data.length() == 0 {
+    self.status_msg.set("Empty file: \{name}")
+    return false
+  }
+  let is_smf_magic = data.length() >= 4 &&
+    data[0].to_int() == 0x4D &&
+    data[1].to_int() == 0x54 &&
+    data[2].to_int() == 0x68 &&
+    data[3].to_int() == 0x64
+  if is_smf_magic || ends_with_ci(name, ".mid") || ends_with_ci(name, ".midi") {
+    let title = strip_file_extension(name)
+    match mujica_midi::decode_smf_bytes(data, title=title) {
+      Some(proj) => {
+        self.load_imported_project(proj, "Imported MIDI '\{name}'")
+        return true
+      }
+      None => {
+        self.status_msg.set("Failed to parse MIDI file: \{name}")
+        return false
+      }
+    }
+  }
+  if ends_with_ci(name, ".mujica") || ends_with_ci(name, ".json") || data[0].to_int() == 123 {
+    let raw = bytes_to_utf8_string(data)
+    match mujica_midi::decode_project_json(raw) {
+      Some(proj) => {
+        self.load_imported_project(proj, "Opened '\{proj.title}'")
+        return true
+      }
+      None => {
+        self.status_msg.set("Failed to parse project JSON: \{name}")
+        return false
+      }
+    }
+  }
+  self.status_msg.set("Unsupported file '\{name}' (use .mid, .mujica, .json, or .sf2)")
+  false
+}
+
+pub fn DawState::import_picked_files(self : DawState, files : Array[hostapi::Picked]) -> Unit {
+  if files.length() == 0 {
+    self.status_msg.set("File open cancelled")
+    return
+  }
+  let f = files[0]
+  let _ = self.import_file_bytes(f.name, f.bytes)
+}
+
+pub fn DawState::open_file_picker(self : DawState) -> Unit {
+  match ui::pick(hostapi::PickKind::Files, on_got=fn(files : Array[hostapi::Picked]) {
+    self.import_picked_files(files)
+  }) {
+    Some(_) => self.status_msg.set("Choose a .mid or .mujica project file...")
+    None => self.status_msg.set("Drag & drop a .mid, .mujica, or .sf2 file onto the window")
+  }
+}
+
+pub fn DawState::save_project(self : DawState) -> Unit {
+  let json = mujica_midi::encode_project_json(self.project_val)
+  let bytes = string_to_utf8_bytes(json)
+  let fname = "\{project_file_slug(self.project_val.title)}.mujica.json"
+  let saved = hostapi::save_file(fname, bytes)
+  if saved {
+    self.status_msg.set("Saved \{fname} (\{bytes.length()} B · \{self.project_val.tracks.length()} tracks · \{self.project_val.notes.length()} notes)")
+  } else {
+    self.status_msg.set("Encoded \{fname} (\{bytes.length()} B · \{self.project_val.notes.length()} notes)")
+  }
+}
+
+pub fn DawState::handle_drop_message(self : DawState, meta_json : String, opt_bytes : Option[Bytes]) -> Bool {
+  match opt_bytes {
+    Some(bytes) => {
+      let name = json_extract_str(meta_json, "name")
+      let safe_name = if name != "" { name } else { "dropped-file.mid" }
+      let _ = self.import_file_bytes(safe_name, bytes)
+      true
+    }
+    None => false
+  }
+}
+
+pub fn DawState::handle_webmidi_message(self : DawState, payload : String) -> Bool {
+  let kind = json_extract_str(payload, "type")
+  if kind == "ON" {
+    let pitch = mujica_midi::clamp_int(json_extract_int(payload, "pitch", 60), 21, 108)
+    let vel = mujica_midi::clamp_int(json_extract_int(payload, "velocity", 96), 1, 127)
+    let tid = self.selected_track_id.untracked()
+    let tr = self.selected_track()
+    let now = self.frame_clock
+    let lid = self.next_live_id
+    self.next_live_id = lid + 1
+    self.live_notes.push(mujica_midi::LiveNote::{
+      id: lid,
+      pitch: pitch,
+      velocity: vel,
+      start_secs: now,
+      released_secs: now + 0.55,
+      is_right: pitch >= self.split_pitch.untracked(),
+      track_color: tr.color_idx,
+    })
+    self.live_ver.set(self.live_ver.untracked() + 1)
+    if self.recording.untracked() {
+      self.recorder.note_on(pitch, vel, now)
+    }
+    let pk = mujica_midi::clamp_f(vel.to_double() / 127.0 * 0.85, 0.2, 0.95)
+    self.master_peak.set(pk)
+    if tid >= 0 && tid < self.slot_peaks.length() {
+      self.slot_peaks[tid] = pk
+    }
+    self.meter_ver.set(self.meter_ver.untracked() + 1)
+    self.status_msg.set("WebMIDI In \{mujica_midi::pitch_name(pitch)} · vel \{vel}")
+    return true
+  }
+  if kind == "OFF" {
+    let pitch = mujica_midi::clamp_int(json_extract_int(payload, "pitch", 60), 21, 108)
+    if self.recording.untracked() {
+      self.recorder.note_off(pitch, self.frame_clock)
+    }
+    return true
+  }
+  if kind == "CC" {
+    let cc = json_extract_int(payload, "controller", 0)
+    let v = json_extract_int(payload, "value", 0)
+    if cc == 64 {
+      let down = v >= 64
+      self.live_sustain.set(down)
+      if self.recording.untracked() {
+        self.recorder.sustain(down, self.frame_clock)
+      }
+    }
+    return true
+  }
+  if kind == "DEV" {
+    let dev = json_extract_str(payload, "device")
+    let ins = json_extract_int(payload, "inputs", 0)
+    let outs = json_extract_int(payload, "outputs", 0)
+    if dev != "" {
+      self.engine_midi_port.set("WebMIDI: \{dev}")
+    } else if ins > 0 || outs > 0 {
+      self.engine_midi_port.set("WebMIDI: \{ins} in · \{outs} out")
+    } else {
+      self.engine_midi_port.set("No MIDI input")
+    }
+    return true
+  }
+  false
+}
+
 pub fn DawState::export_musicxml(self : DawState) -> Unit {
   let xml = mujica_stage::encode_musicxml(self.project_val)
-  let n = xml.length()
+  let bytes = string_to_utf8_bytes(xml)
+  let n = bytes.length()
   self.score_musicxml_bytes.set(n)
-  self.status_msg.set("Exported MusicXML 4.0 (\{n} chars · \{self.project_val.notes.length()} notes)")
+  let fname = "\{project_file_slug(self.project_val.title)}.musicxml"
+  let saved = hostapi::save_file(fname, bytes)
+  if saved {
+    self.status_msg.set("Saved MusicXML 4.0 \{fname} (\{n} B · \{self.project_val.notes.length()} notes)")
+  } else {
+    self.status_msg.set("Exported MusicXML 4.0 (\{n} B · \{self.project_val.notes.length()} notes)")
+  }
 }
 
 pub fn DawState::export_midi(self : DawState) -> Unit {
-  let json = mujica_midi::encode_project_json(self.project_val)
-  let _ = self.worker.send(mujica_synth::Cmd::ExportMidiJson(json))
+  let bytes = mujica_midi::encode_smf_bytes(self.project_val)
+  let fname = "\{project_file_slug(self.project_val.title)}.mid"
+  let saved = hostapi::save_file(fname, bytes)
+  if saved {
+    self.status_msg.set("Saved \{fname} (SMF Type 1 · \{bytes.length()} B · \{self.project_val.notes.length()} notes)")
+  } else {
+    let json = mujica_midi::encode_project_json(self.project_val)
+    let _ = self.worker.send(mujica_synth::Cmd::ExportMidiJson(json))
+  }
 }
 
 pub fn DawState::bounce_wav(self : DawState) -> Unit {
+  let slug = project_file_slug(self.project_val.title)
   if self.engine_native.untracked() {
-    let _ = self.worker.send(mujica_synth::Cmd::EngineBounceWav("mujica-bounce-24bit.wav", 48000))
+    let _ = self.worker.send(mujica_synth::Cmd::EngineBounceWav("\{slug}-24bit.wav", 48000))
   } else {
-    let json = mujica_midi::encode_project_json(self.project_val)
-    let _ = self.worker.send(mujica_synth::Cmd::ExportWavJson(json, 48000))
+    let wav = mujica_synth::render_project_wav(self.project_val, sample_rate=44100, tail_secs=1.2, max_secs=60.0)
+    let fname = "\{slug}-24bit.wav"
+    let saved = hostapi::save_file(fname, wav)
+    if saved {
+      self.status_msg.set("Saved \{fname} (24-bit 44.1kHz Stereo · \{wav.length()} B)")
+    } else {
+      let json = mujica_midi::encode_project_json(self.project_val)
+      let _ = self.worker.send(mujica_synth::Cmd::ExportWavJson(json, 44100))
+    }
   }
 }
 
