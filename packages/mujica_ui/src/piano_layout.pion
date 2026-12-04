@@ -1,0 +1,112 @@
+// Exact 88-key concert grand piano keyboard geometry (A0 = MIDI 21 .. C8 = MIDI 108, 52 white keys),
+// accurate black-key optical offsets, pointer hit-testing for click + glissando, and QWERTY key mapping.
+
+import "mujica_core"
+
+pub let midi_min : Int = 21
+pub let midi_max : Int = 108
+pub let white_key_count : Int = 52
+
+/// Count how many white keys precede `pitch` in the 88-key range [21, 108].
+pub fn white_index_before(pitch : Int) -> Int {
+  let clamped = mujica_core::clamp_int(pitch, midi_min, midi_max)
+  let mut count = 0
+  let mut p = midi_min
+  while p < clamped {
+    if !mujica_core::is_black_key(p) {
+      count += 1
+    }
+    p += 1
+  }
+  count
+}
+
+/// Optical horizontal offset for black keys relative to the boundary between adjacent white keys.
+fn black_key_offset(pc : Int) -> Double {
+  match pc {
+    1 => -0.34 // C# slightly left
+    3 => -0.24 // D# slightly right
+    6 => -0.36 // F# slightly left
+    8 => -0.30 // G# centered
+    10 => -0.24 // A# slightly right
+    _ => -0.30
+  }
+}
+
+/// Return (x, w, h, is_black) in local canvas coordinates for any MIDI pitch in [21, 108].
+pub fn key_rect(pitch : Int, total_w : Double, keybed_h : Double) -> (Double, Double, Double, Bool) {
+  let p = mujica_core::clamp_int(pitch, midi_min, midi_max)
+  let ww = total_w / white_key_count.to_double()
+  let wi = white_index_before(p)
+  if mujica_core::is_black_key(p) {
+    let pc = ((p % 12) + 12) % 12
+    let bw = ww * 0.62
+    let bh = keybed_h * 0.63
+    let bx = wi.to_double() * ww + black_key_offset(pc) * ww
+    (bx, bw, bh, true)
+  } else {
+    (wi.to_double() * ww, ww, keybed_h, false)
+  }
+}
+
+/// Hit-test a local point (px, py) inside the keyboard rect (0..total_w, 0..keybed_h).
+/// Checks black keys first so upper black-key clicks never bleed to underlying white keys.
+pub fn hit_test_keyboard(px : Double, py : Double, total_w : Double, keybed_h : Double) -> Option[Int] {
+  if total_w <= 1.0 || keybed_h <= 1.0 || px < 0.0 || px > total_w || py < 0.0 || py > keybed_h {
+    return None
+  }
+  // Pass 1: black keys
+  let mut p = midi_min
+  while p <= midi_max {
+    if mujica_core::is_black_key(p) {
+      let (kx, kw, kh, _) = key_rect(p, total_w, keybed_h)
+      if px >= kx && px <= kx + kw && py <= kh {
+        return Some(p)
+      }
+    }
+    p += 1
+  }
+  // Pass 2: white keys
+  p = midi_min
+  while p <= midi_max {
+    if !mujica_core::is_black_key(p) {
+      let (kx, kw, _, _) = key_rect(p, total_w, keybed_h)
+      if px >= kx && px <= kx + kw {
+        return Some(p)
+      }
+    }
+    p += 1
+  }
+  None
+}
+
+/// Map QWERTY keyboard keycode (either ASCII or 1000+ASCII from host_web) to semitone offset from base C.
+pub fn qwerty_to_semitone(code : Int) -> Option[Int] {
+  let c = if code >= 1000 && code < 1256 { code - 1000 } else { code }
+  // Normalize uppercase A-Z to lowercase a-z
+  let ch = if c >= 65 && c <= 90 { c + 32 } else { c }
+  match ch {
+    97 => Some(0)   // a -> C
+    119 => Some(1)  // w -> C#
+    115 => Some(2)  // s -> D
+    101 => Some(3)  // e -> D#
+    100 => Some(4)  // d -> E
+    102 => Some(5)  // f -> F
+    116 => Some(6)  // t -> F#
+    103 => Some(7)  // g -> G
+    121 => Some(8)  // y -> G#
+    104 => Some(9)  // h -> A
+    117 => Some(10) // u -> A#
+    106 => Some(11) // j -> B
+    107 => Some(12) // k -> C+1
+    111 => Some(13) // o -> C#+1
+    108 => Some(14) // l -> D+1
+    112 => Some(15) // p -> D#+1
+    59 => Some(16)  // ; -> E+1
+    _ => None
+  }
+}
+
+pub fn is_space_key(code : Int) -> Bool {
+  code == 32 || code == 1032
+}

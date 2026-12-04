@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.pion text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.sh text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.woff2 binary
+*.png binary
+*.wasm binary

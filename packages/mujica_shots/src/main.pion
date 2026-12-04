@@ -1,0 +1,97 @@
+// Headless GPU 2x Retina screenshot renderer for Mujica Studio via Invar's `film::picture`.
+
+import "film"
+import "host"
+import "lg"
+import "mujica_core"
+import "mujica_ui"
+import "ui"
+import "view"
+
+fn render_shot(
+  out_path : String,
+  config : mujica_ui::StudioConfig,
+  w : Double,
+  h : Double,
+) -> Bool {
+  lg::set_dark(Some(true))
+  view::faults_stop.v = false
+  let ok = film::picture(
+    fn(root : view::View) -> Unit {
+      let worker = ui::Worker::inline(mujica_ui::handle_cmd_pure)
+      mujica_ui::build_view(root, worker, config=config)
+    },
+    path=out_path,
+    w=w,
+    h=h,
+    scale=2.0,
+    dark=true,
+    at=500.0,
+    theme=lg::ui_theme,
+  )
+  film::say(if ok { "OK  \{out_path}" } else { "ERR \{out_path}" })
+  ok
+}
+
+fn main() -> Int {
+  host::install()
+  let out_dir = {
+    let e = ui::env("MUJICA_SHOTS_OUT")
+    if e != "" { e } else { "shots" }
+  }
+  let mut failed = 0
+
+  // 1. Perform Stage — Obsidian Cinema (Nocturne in E-flat, mid-phrase active waterfall + Inspector)
+  let cfg1 = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_core::StageTheme::Obsidian,
+    initial_mode: mujica_core::StudioMode::Perform,
+    initial_pos_secs: 2.35,
+    initial_inspector_open: true,
+    initial_playing: false,
+  }
+  if !render_shot("\{out_dir}/01-perform-obsidian.png", cfg1, 1360.0, 820.0) {
+    failed += 1
+  }
+
+  // 2. Perform Stage — Ember Full-Bleed (Waterfall Etude, Inspector collapsed)
+  let cfg2 = mujica_ui::StudioConfig::{
+    initial_demo: 2,
+    initial_theme: mujica_core::StageTheme::Ember,
+    initial_mode: mujica_core::StudioMode::Perform,
+    initial_pos_secs: 2.05,
+    initial_inspector_open: false,
+    initial_playing: false,
+  }
+  if !render_shot("\{out_dir}/02-perform-ember.png", cfg2, 1360.0, 820.0) {
+    failed += 1
+  }
+
+  // 3. Perform Stage — Aurora Theme (Moonlight Cascade, Inspector open)
+  let cfg3 = mujica_ui::StudioConfig::{
+    initial_demo: 1,
+    initial_theme: mujica_core::StageTheme::Aurora,
+    initial_mode: mujica_core::StudioMode::Perform,
+    initial_pos_secs: 2.60,
+    initial_inspector_open: true,
+    initial_playing: false,
+  }
+  if !render_shot("\{out_dir}/03-perform-aurora.png", cfg3, 1360.0, 820.0) {
+    failed += 1
+  }
+
+  // 4. Piano Roll Editor — Nocturne in E-flat with sustain lane & Inspector
+  let cfg4 = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_core::StageTheme::Concert,
+    initial_mode: mujica_core::StudioMode::Roll,
+    initial_pos_secs: 2.35,
+    initial_inspector_open: true,
+    initial_playing: false,
+  }
+  if !render_shot("\{out_dir}/04-piano-roll.png", cfg4, 1360.0, 820.0) {
+    failed += 1
+  }
+
+  if failed > 0 { 1 } else { 0 }
+}

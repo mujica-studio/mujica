@@ -1,0 +1,353 @@
+// Pure-Pion Standard MIDI File (SMF Type 0 & Type 1) binary encoder and decoder.
+// Supports VLQ, running status, Note On/Off, Sustain Pedal CC64, and Set Tempo meta events.
+
+pub struct MidiEventRaw {
+  pub tick : Int
+  pub order : Int
+  pub bytes : Array[Int]
+}
+
+fn push_u16_be(out : Array[Int], v : Int) -> Unit {
+  out.push((v >> 8) & 0xFF)
+  out.push(v & 0xFF)
+}
+
+fn push_u32_be(out : Array[Int], v : Int) -> Unit {
+  out.push((v >> 24) & 0xFF)
+  out.push((v >> 16) & 0xFF)
+  out.push((v >> 8) & 0xFF)
+  out.push(v & 0xFF)
+}
+
+fn push_vlq(out : Array[Int], value : Int) -> Unit {
+  let mut v = if value < 0 { 0 } else { value }
+  let buf : Array[Int] = [v & 0x7F]
+  v = v >> 7
+  while v > 0 {
+    buf.push((v & 0x7F) | 0x80)
+    v = v >> 7
+  }
+  let mut i = buf.length() - 1
+  while i >= 0 {
+    out.push(buf[i])
+    i -= 1
+  }
+}
+
+fn read_u16_be(data : Array[Int], pos : Int) -> Int {
+  ((data[pos] & 0xFF) << 8) | (data[pos + 1] & 0xFF)
+}
+
+fn read_u32_be(data : Array[Int], pos : Int) -> Int {
+  ((data[pos] & 0xFF) << 24) |
+  ((data[pos + 1] & 0xFF) << 16) |
+  ((data[pos + 2] & 0xFF) << 8) |
+  (data[pos + 3] & 0xFF)
+}
+
+fn read_vlq(data : Array[Int], pos : Int, end : Int) -> (Int, Int) {
+  let mut value = 0
+  let mut p = pos
+  let mut count = 0
+  while p < end && count < 4 {
+    let b = data[p] & 0xFF
+    p += 1
+    count += 1
+    value = (value << 7) | (b & 0x7F)
+    if (b & 0x80) == 0 {
+      return (value, p)
+    }
+  }
+  (value, p)
+}
+
+fn sort_raw_events(events : Array[MidiEventRaw]) -> Unit {
+  // Insertion sort (deterministic, stable, fast for MIDI tracks)
+  let n = events.length()
+  let mut i = 1
+  while i < n {
+    let cur = events[i]
+    let mut j = i - 1
+    while j >= 0 && (events[j].tick > cur.tick || (events[j].tick == cur.tick && events[j].order > cur.order)) {
+      events[j + 1] = events[j]
+      j -= 1
+    }
+    events[j + 1] = cur
+    i += 1
+  }
+}
+
+fn encode_track_chunk(events : Array[MidiEventRaw]) -> Array[Int] {
+  sort_raw_events(events)
+  let body : Array[Int] = []
+  let mut prev_tick = 0
+  let n = events.length()
+  let mut i = 0
+  while i < n {
+    let ev = events[i]
+    let delta = if ev.tick > prev_tick { ev.tick - prev_tick } else { 0 }
+    prev_tick = ev.tick
+    push_vlq(body, delta)
+    let mut k = 0
+    while k < ev.bytes.length() {
+      body.push(ev.bytes[k] & 0xFF)
+      k += 1
+    }
+    i += 1
+  }
+  // End of Track meta event
+  push_vlq(body, 0)
+  body.push(0xFF)
+  body.push(0x2F)
+  body.push(0x00)
+
+  let chunk : Array[Int] = [0x4D, 0x54, 0x72, 0x6B] // "MTrk"
+  push_u32_be(chunk, body.length())
+  let mut j = 0
+  while j < body.length() {
+    chunk.push(body[j])
+    j += 1
+  }
+  chunk
+}
+
+/// Encode a Project into Standard MIDI File (SMF Type 1) raw byte values (0..255).
+pub fn encode_smf(proj : Project) -> Array[Int] {
+  let num_tracks = if proj.tracks.length() > 0 { proj.tracks.length() } else { 1 }
+  let ppq = if proj.ppq > 0 { proj.ppq } else { 480 }
+  let out : Array[Int] = [
+    0x4D, 0x54, 0x68, 0x64, // "MThd"
+    0x00, 0x00, 0x00, 0x06, // header len = 6
+  ]
+  push_u16_be(out, 1) // format 1
+  push_u16_be(out, num_tracks)
+  push_u16_be(out, ppq)
+
+  let us_per_quarter = (60000000.0 / (if proj.bpm < 20.0 { 20.0 } else { proj.bpm })).round().to_int()
+
+  let mut ti = 0
+  while ti < num_tracks {
+    let evs : Array[MidiEventRaw] = []
+    if ti == 0 {
+      // Tempo meta event
+      evs.push(MidiEventRaw::{
+        tick: 0,
+        order: 0,
+        bytes: [
+          0xFF, 0x51, 0x03,
+          (us_per_quarter >> 16) & 0xFF,
+          (us_per_quarter >> 8) & 0xFF,
+          us_per_quarter & 0xFF,
+        ],
+      })
+      // Sustain pedal events
+      let mut si = 0
+      while si < proj.sustain.length() {
+        let s = proj.sustain[si]
+        evs.push(MidiEventRaw::{
+          tick: s.tick,
+          order: 1,
+          bytes: [0xB0, 0x40, if s.down { 127 } else { 0 }],
+        })
+        si += 1
+      }
+    }
+
+    let mut ni = 0
+    while ni < proj.notes.length() {
+      let note = proj.notes[ni]
+      let target_track = if note.track >= 0 && note.track < num_tracks { note.track } else { 0 }
+      if target_track == ti {
+        let ch = clamp_int(note.channel, 0, 15)
+        let p = clamp_int(note.pitch, 0, 127)
+        let vel = clamp_int(note.velocity, 1, 127)
+        evs.push(MidiEventRaw::{
+          tick: note.start_tick,
+          order: 3,
+          bytes: [0x90 | ch, p, vel],
+        })
+        evs.push(MidiEventRaw::{
+          tick: note.start_tick + (if note.duration_ticks > 0 { note.duration_ticks } else { 1 }),
+          order: 2,
+          bytes: [0x80 | ch, p, 0],
+        })
+      }
+      ni += 1
+    }
+
+    let chunk = encode_track_chunk(evs)
+    let mut k = 0
+    while k < chunk.length() {
+      out.push(chunk[k])
+      k += 1
+    }
+    ti += 1
+  }
+  out
+}
+
+struct OpenNote {
+  pitch : Int
+  channel : Int
+  start_tick : Int
+  velocity : Int
+}
+
+/// Decode a Standard MIDI File (SMF Type 0 or 1) byte array into a Project.
+pub fn decode_smf(data : Array[Int], title~ : String = "Imported MIDI") -> Option[Project] {
+  if data.length() < 14 {
+    return None
+  }
+  if data[0] != 0x4D || data[1] != 0x54 || data[2] != 0x68 || data[3] != 0x64 {
+    return None
+  }
+  let hdr_len = read_u32_be(data, 4)
+  if hdr_len < 6 || 8 + hdr_len > data.length() {
+    return None
+  }
+  let _fmt = read_u16_be(data, 8)
+  let ntrks = read_u16_be(data, 10)
+  let division = read_u16_be(data, 12)
+  let ppq = if (division & 0x8000) == 0 && division > 0 { division } else { 480 }
+
+  let mut pos = 8 + hdr_len
+  let mut bpm = 120.0
+  let notes : Array[Note] = []
+  let sustain : Array[SustainEvent] = []
+  let tracks : Array[Track] = []
+  let mut next_id = 1
+  let mut trk_idx = 0
+
+  while trk_idx < ntrks && pos + 8 <= data.length() {
+    let is_mtrk = data[pos] == 0x4D && data[pos + 1] == 0x54 && data[pos + 2] == 0x72 && data[pos + 3] == 0x6B
+    let chunk_len = read_u32_be(data, pos + 4)
+    let chunk_start = pos + 8
+    let chunk_end = chunk_start + chunk_len
+    if chunk_end > data.length() {
+      break
+    }
+    pos = chunk_end
+    if !is_mtrk {
+      continue
+    }
+
+    tracks.push(Track::{
+      id: trk_idx,
+      name: if trk_idx == 0 { "Right Hand" } else if trk_idx == 1 { "Left Hand" } else { "Track \{trk_idx + 1}" },
+      muted: false,
+      solo: false,
+    })
+
+    let mut p = chunk_start
+    let mut tick = 0
+    let mut running_status = 0
+    let open : Array[OpenNote] = []
+
+    while p < chunk_end {
+      let (delta, p1) = read_vlq(data, p, chunk_end)
+      tick += delta
+      p = p1
+      if p >= chunk_end {
+        break
+      }
+      let first = data[p] & 0xFF
+      if first == 0xFF {
+        // Meta event
+        p += 1
+        if p >= chunk_end { break }
+        let meta_type = data[p] & 0xFF
+        p += 1
+        let (mlen, p2) = read_vlq(data, p, chunk_end)
+        p = p2
+        if meta_type == 0x51 && mlen == 3 && p + 3 <= chunk_end {
+          let us = ((data[p] & 0xFF) << 16) | ((data[p + 1] & 0xFF) << 8) | (data[p + 2] & 0xFF)
+          if us > 0 {
+            bpm = 60000000.0 / us.to_double()
+          }
+        }
+        p += mlen
+        running_status = 0
+      } else if first == 0xF0 || first == 0xF7 {
+        // SysEx
+        p += 1
+        let (slen, p2) = read_vlq(data, p, chunk_end)
+        p = p2 + slen
+        running_status = 0
+      } else {
+        let status = if (first & 0x80) != 0 {
+          p += 1
+          running_status = first
+          first
+        } else {
+          running_status
+        }
+        let kind = status & 0xF0
+        let ch = status & 0x0F
+        if kind == 0xC0 || kind == 0xD0 {
+          p += 1
+        } else if kind == 0x80 || kind == 0x90 || kind == 0xA0 || kind == 0xB0 || kind == 0xE0 {
+          if p + 2 > chunk_end { break }
+          let d1 = data[p] & 0x7F
+          let d2 = data[p + 1] & 0x7F
+          p += 2
+          if kind == 0x90 && d2 > 0 {
+            open.push(OpenNote::{ pitch: d1, channel: ch, start_tick: tick, velocity: d2 })
+          } else if kind == 0x80 || (kind == 0x90 && d2 == 0) {
+            // Close earliest matching open note
+            let mut oi = 0
+            let mut found = -1
+            while oi < open.length() {
+              if open[oi].pitch == d1 && open[oi].channel == ch {
+                found = oi
+                break
+              }
+              oi += 1
+            }
+            if found >= 0 {
+              let on = open[found]
+              let dur = if tick > on.start_tick { tick - on.start_tick } else { 1 }
+              notes.push(Note::{
+                id: next_id,
+                pitch: on.pitch,
+                start_tick: on.start_tick,
+                duration_ticks: dur,
+                velocity: on.velocity,
+                channel: on.channel,
+                track: trk_idx,
+              })
+              next_id += 1
+              // Remove open[found] preserving order
+              let mut k = found
+              while k + 1 < open.length() {
+                open[k] = open[k + 1]
+                k += 1
+              }
+              let _ = open.pop()
+            }
+          } else if kind == 0xB0 && d1 == 64 {
+            sustain.push(SustainEvent::{ tick: tick, down: d2 >= 64 })
+          }
+        } else {
+          break
+        }
+      }
+    }
+    trk_idx += 1
+  }
+
+  if tracks.length() == 0 {
+    tracks.push(Track::{ id: 0, name: "Piano", muted: false, solo: false })
+  }
+
+  Some(Project::{
+    title: title,
+    composer: "Imported SMF",
+    ppq: ppq,
+    bpm: bpm,
+    split_pitch: 60,
+    tracks: tracks,
+    notes: notes,
+    sustain: sustain,
+    next_note_id: next_id,
+  })
+}

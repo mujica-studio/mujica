@@ -1,0 +1,93 @@
+// Unit tests for mujica_core: model, demos, SMF MIDI round-trip, undo/redo, and playback events.
+
+test "demo pieces load with valid durations, tracks, and sustain" {
+  let p0 = demo_by_index(0)
+  let p1 = demo_by_index(1)
+  let p2 = demo_by_index(2)
+  debug_assert(p0.notes.length() > 60, "nocturne has rich note count")
+  debug_assert(p1.notes.length() > 100, "moonlight has rolling triplets")
+  debug_assert(p2.notes.length() > 120, "waterfall has 16th cascade")
+  debug_assert(project_duration_secs(p0) > 15.0, "nocturne duration > 15s")
+  debug_assert(p0.sustain.length() >= 16, "nocturne has sustain pedal events")
+  debug_assert(pitch_name(60) == "C4", "MIDI 60 is C4")
+  debug_assert(pitch_name(21) == "A0", "MIDI 21 is A0")
+  debug_assert(pitch_name(108) == "C8", "MIDI 108 is C8")
+  debug_assert(is_black_key(61) && !is_black_key(60), "C#4 black, C4 white")
+  debug_assert(format_timecode(65.42) == "1:05.4", "timecode formatting")
+}
+
+test "SMF Type 1 MIDI encode and decode round-trip preserves notes, tempo, and sustain" {
+  let orig = demo_nocturne()
+  let bytes = encode_smf(orig)
+  debug_assert(bytes.length() > 200, "encoded SMF has payload")
+  match decode_smf(bytes, title="Roundtrip") {
+    Some(decoded) => {
+      debug_assert(decoded.ppq == orig.ppq, "PPQ preserved")
+      debug_assert(decoded.notes.length() == orig.notes.length(), "exact note count preserved")
+      debug_assert(decoded.sustain.length() == orig.sustain.length(), "sustain events preserved")
+      let bpm_diff = if decoded.bpm > orig.bpm { decoded.bpm - orig.bpm } else { orig.bpm - decoded.bpm }
+      debug_assert(bpm_diff < 0.05, "BPM preserved within 0.05")
+    }
+    None => debug_assert(false, "decode_smf must succeed on encoded bytes")
+  }
+}
+
+test "editor undo/redo, add/delete, transpose, quantize, and track mute" {
+  let mut proj = demo_nocturne()
+  let hist = EditorHistory::new()
+  let orig_count = proj.notes.length()
+
+  hist.push_undo(proj)
+  proj = add_note_to_project(proj, 72, 240, 480, 100, 0)
+  debug_assert(proj.notes.length() == orig_count + 1, "note added")
+  debug_assert(hist.can_undo(), "can undo after add")
+
+  let added_id = proj.notes[proj.notes.length() - 1].id
+  hist.push_undo(proj)
+  proj = delete_note_by_id(proj, added_id)
+  debug_assert(proj.notes.length() == orig_count, "note deleted")
+
+  match hist.undo(proj) {
+    Some(prev) => {
+      proj = prev
+      debug_assert(proj.notes.length() == orig_count + 1, "undo restores added note")
+      debug_assert(hist.can_redo(), "can redo after undo")
+    }
+    None => debug_assert(false, "undo should succeed")
+  }
+
+  match hist.redo(proj) {
+    Some(next) => {
+      proj = next
+      debug_assert(proj.notes.length() == orig_count, "redo re-deletes note")
+    }
+    None => debug_assert(false, "redo should succeed")
+  }
+
+  let transposed = transpose_project(proj, 2)
+  debug_assert(transposed.notes[0].pitch == proj.notes[0].pitch + 2, "transpose +2")
+
+  let quantized = quantize_project(proj, 240)
+  debug_assert(quantized.notes[0].start_tick % 240 == 0, "quantized to 8th grid")
+
+  let muted = toggle_track_mute(proj, 1)
+  debug_assert(!is_track_audible(muted, 1) && is_track_audible(muted, 0), "track 1 muted")
+}
+
+test "playback collects NoteOn/NoteOff and respects muted tracks" {
+  let proj = demo_nocturne()
+  let evs = collect_step_events(proj, 0.0, 0.5, true)
+  let mut note_on_count = 0
+  let mut i = 0
+  while i < evs.length() {
+    match evs[i] {
+      SynthEvent::NoteOn(_, _) => note_on_count += 1
+      _ => ()
+    }
+    i += 1
+  }
+  debug_assert(note_on_count >= 2, "first 0.5s triggers initial notes")
+
+  let active = active_notes_at(proj, 0.1)
+  debug_assert(active.length() >= 2, "active_notes_at sees sounding notes at 0.1s")
+}

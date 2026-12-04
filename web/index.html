@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en" class="d"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>Mujica Studio — Liquid Glass Piano Stage</title>
+<meta name="description" content="Pure Pion + Invar Liquid Glass Concert Piano Stage & Piano Roll Editor">
+<link rel="preload" href="./mujica_web.wasm" as="fetch" crossorigin>
+<link rel="preload" href="./inter.woff2" as="fetch" crossorigin>
+<link rel="modulepreload" href="./pion_wasm_rt_web.min.mjs">
+<style>
+:root{--b:#07080F;--f:#fff9}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#c,#boot,#ime{position:fixed}
+#c,#boot{inset:0}
+#boot{display:grid;place-items:center;font:500 14px system-ui,-apple-system,sans-serif;color:var(--f);letter-spacing:.02em;pointer-events:none;background:radial-gradient(ellipse at 50% 30%,#141A33 0%,#07080F 72%)}
+#c{width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#ime{left:0;top:0;width:2px;height:20px;opacity:0;padding:0;border:0;resize:none;white-space:pre;overflow-wrap:normal;overflow:hidden;font-size:16px;color:#0000;background:0;outline:0;pointer-events:none}
+</style>
+</head><body>
+<canvas id="c"></canvas>
+<textarea id="ime"></textarea>
+<div id="boot">Loading Mujica Studio (WebGL2 + Web Audio)…</div>
+<noscript>Mujica Studio requires JavaScript, WebGL2, and Web Audio.</noscript>
+<script src="./host.js"></script>
+<script type="module">
+import { createPionRuntime as R } from "./pion_wasm_rt_web.min.mjs";
+import { attachHostBridge as B } from "./pion_host_bridge.mjs";
+
+// ---- Polyphonic Web Audio Concert Grand Synthesizer ----
+class MujicaPianoSynth {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.reverb = null;
+    this.active = new Map();     // pitch -> voice
+    this.sustained = new Set();  // pitches held by damper pedal
+    this.sustain = false;
+  }
+
+  ensure() {
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+      return this.ctx;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    const ctx = new AC();
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.22;
+
+    const master = ctx.createGain();
+    master.gain.value = 0.72;
+    master.connect(comp);
+    comp.connect(ctx.destination);
+
+    // Subtle stereo algorithmic concert-hall impulse response (1.6s)
+    const convolver = ctx.createConvolver();
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 1.55);
+    const ir = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        const env = Math.pow(1 - t, 3.2) * (i < sr * 0.015 ? i / (sr * 0.015) : 1);
+        const n = (Math.random() * 2 - 1) * env;
+        lp = lp * 0.72 + n * 0.28;
+        data[i] = lp * 0.45;
+      }
+    }
+    convolver.buffer = ir;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.24;
+    convolver.connect(wet);
+    wet.connect(master);
+
+    this.ctx = ctx;
+    this.master = master;
+    this.reverb = convolver;
+    return ctx;
+  }
+
+  midiToHz(pitch) {
+    return 440 * Math.pow(2, (pitch - 69) / 12);
+  }
+
+  noteOn(pitch, vel) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    this.stopVoice(pitch, 0.025);
+    this.sustained.delete(pitch);
+
+    const now = ctx.currentTime;
+    const freq = this.midiToHz(pitch);
+    const v = Math.max(0.08, Math.min(1.0, (vel || 96) / 127));
+    const amp = 0.24 * Math.pow(v, 1.35) * Math.max(0.45, 1.15 - (pitch - 21) / 110);
+
+    // Filter shaped like piano soundboard brightness decay
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    const bright = Math.min(12500, freq * (2.6 + v * 6.5));
+    filter.frequency.setValueAtTime(bright, now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(240, freq * 1.6), now + 1.8);
+    filter.Q.value = 0.7;
+
+    // Gentle stereo panning from bass (left) to treble (right)
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) {
+      pan.pan.value = Math.max(-0.55, Math.min(0.55, ((pitch - 60) / 44) * 0.55));
+    }
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(amp, now + 0.006);
+    const decayTime = Math.max(1.2, 5.2 - (pitch - 21) * 0.042);
+    env.gain.exponentialRampToValueAtTime(Math.max(0.0008, amp * 0.14), now + decayTime);
+
+    // Rich 3-partial string pair (warm fundamental + detuned unison + octave harmonic)
+    const o1 = ctx.createOscillator();
+    o1.type = "triangle";
+    o1.frequency.setValueAtTime(freq, now);
+
+    const o2 = ctx.createOscillator();
+    o2.type = "sawtooth";
+    o2.frequency.setValueAtTime(freq * 1.0014, now);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.22;
+
+    const o3 = ctx.createOscillator();
+    o3.type = "sine";
+    o3.frequency.setValueAtTime(freq * 2.0, now);
+    const g3 = ctx.createGain();
+    g3.gain.setValueAtTime(0.26 * v, now);
+    g3.gain.exponentialRampToValueAtTime(0.015, now + 0.65);
+
+    o1.connect(filter);
+    o2.connect(g2); g2.connect(filter);
+    o3.connect(g3); g3.connect(filter);
+
+    filter.connect(env);
+    if (pan) {
+      env.connect(pan);
+      pan.connect(this.master);
+      pan.connect(this.reverb);
+    } else {
+      env.connect(this.master);
+      env.connect(this.reverb);
+    }
+
+    o1.start(now); o2.start(now); o3.start(now);
+    this.active.set(pitch, { o1, o2, o3, env, filter, pan, g2, g3 });
+  }
+
+  noteOff(pitch) {
+    if (this.sustain) {
+      if (this.active.has(pitch)) this.sustained.add(pitch);
+      return;
+    }
+    this.stopVoice(pitch, 0.22);
+  }
+
+  setSustain(down) {
+    this.sustain = !!down;
+    if (!this.sustain) {
+      for (const p of this.sustained) this.stopVoice(p, 0.24);
+      this.sustained.clear();
+    }
+  }
+
+  panic() {
+    this.sustain = false;
+    this.sustained.clear();
+    for (const p of Array.from(this.active.keys())) this.stopVoice(p, 0.05);
+  }
+
+  stopVoice(pitch, rel = 0.2) {
+    const voice = this.active.get(pitch);
+    if (!voice || !this.ctx) return;
+    this.active.delete(pitch);
+    const now = this.ctx.currentTime;
+    try {
+      voice.env.gain.cancelScheduledValues(now);
+      voice.env.gain.setValueAtTime(Math.max(0.0001, voice.env.gain.value), now);
+      voice.env.gain.exponentialRampToValueAtTime(0.0001, now + rel);
+      const stopAt = now + rel + 0.03;
+      voice.o1.stop(stopAt);
+      voice.o2.stop(stopAt);
+      voice.o3.stop(stopAt);
+    } catch {}
+  }
+
+  handleLog(line) {
+    if (typeof line !== "string" || !line.startsWith("__MUJICA_AUDIO__:")) return false;
+    const parts = line.slice(17).split(":");
+    const kind = (parts[0] || "").toUpperCase();
+    if (kind === "ON") this.noteOn(parseInt(parts[1], 10) || 60, parseInt(parts[2], 10) || 96);
+    else if (kind === "OFF") this.noteOff(parseInt(parts[1], 10) || 60);
+    else if (kind === "SUSTAIN") this.setSustain(parts[1] === "1");
+    else if (kind === "PANIC" || kind === "ALLOFF") this.panic();
+    return true;
+  }
+}
+
+const synth = window.__mujicaSynth = new MujicaPianoSynth();
+const unlockAudio = () => synth.ensure();
+window.addEventListener("pointerdown", unlockAudio, { passive: true });
+window.addEventListener("keydown", unlockAudio, { passive: true });
+
+// ---- Boot Invar Pion WASM WebGL2 Runtime ----
+const D = document, W = WebAssembly, q = new URLSearchParams(location.search);
+const b = D.getElementById("boot");
+const N = () => performance.now(), ms = t => +(N() - t).toFixed(2);
+const logBridge = (s) => { if (!synth.handleLog(s)) console.log(s); };
+const wasmParam = q.get("wasm");
+const wasmUrl = wasmParam && /^\.\/(?!.*\.\.)[A-Za-z0-9._-]+\.wasm$/.test(wasmParam) ? wasmParam : "./mujica_web.wasm";
+
+const p = window.__perf = {
+  wasmUrl, wasmFetchMs: 0, compileInstantiateMs: 0,
+  firstFrameMs: 0, navToFirstFrameMs: 0, wasmBytes: 0, memoryMB: 0, frameCount: 0, frameTimesMs: []
+};
+window.__invarReady = false;
+
+const rt = window.__pionRt = R({ print: logBridge, println: logBridge, eprintln: console.error });
+const mb = () => +(rt.getMemory()?.buffer.byteLength / (1 << 20) || 0).toFixed(2);
+const hb = window.__hostBridge = B(rt, {
+  onFirstFrame(d) {
+    p.firstFrameMs = d; p.navToFirstFrameMs = ms(0); p.memoryMB = mb();
+    window.__invarReady = true; b?.remove();
+  },
+  onFrame() {
+    p.frameCount++; p.frameTimesMs = hb.frameTimes; p.memoryMB = mb();
+  }
+});
+
+// Intercept hostapi::log() so __MUJICA_AUDIO__:* drives our Web Audio synth with zero latency
+if (window.__mbhost) {
+  const origLog = window.__mbhost.log ? window.__mbhost.log.bind(window.__mbhost) : console.log;
+  window.__mbhost.log = (s) => {
+    if (!synth.handleLog(s)) origLog(s);
+  };
+}
+
+(async () => {
+  let t = N();
+  const fp = fetch("./inter.woff2")
+    .then(r => r.ok ? r.arrayBuffer() : 0)
+    .then(a => a && window.__mbhost?.faceAddAsync?.(1, a, 0))
+    .catch(() => 0);
+  const r = await fetch(wasmUrl);
+  if (!r.ok) throw Error("WASM HTTP " + r.status);
+  p.wasmFetchMs = ms(t);
+  p.wasmBytes = +r.headers.get("content-length") || 0;
+  let inst;
+  try {
+    t = N();
+    inst = (await W.instantiateStreaming(r.clone(), rt.imports)).instance;
+    p.compileInstantiateMs = ms(t);
+  } catch {
+    const buf = await r.arrayBuffer();
+    p.wasmBytes = buf.byteLength;
+    t = N();
+    inst = (await W.instantiate(buf, rt.imports)).instance;
+    p.compileInstantiateMs = ms(t);
+  }
+  await fp;
+  const x = inst.exports;
+  rt.bindExports(x);
+  p.memoryMB = mb();
+  window.__pionInstance = inst;
+  x.main ? x.main(0, 0n) : x._start?.();
+})().catch(e => {
+  window.__bootError = "" + (e?.stack || e);
+  if (b) b.textContent = "Boot Error: " + (e?.message || e);
+});
+</script></body></html>

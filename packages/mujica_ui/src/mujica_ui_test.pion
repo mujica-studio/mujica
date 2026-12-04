@@ -1,0 +1,99 @@
+// Deterministic UI, 88-key layout, interaction, audio worker, and Apple Two-Layer Liquid Glass gate tests.
+
+import "lg"
+import "mujica_core"
+import "ui"
+import "view"
+
+test "88-key piano layout geometry and black-over-white hit-testing" {
+  let w = 1040.0 // 20px per white key
+  let h = 120.0
+  let (ax, aw, ah, a_blk) = key_rect(21, w, h)
+  debug_assert(!a_blk && ax == 0.0 && aw == 20.0 && ah == 120.0, "A0 at left edge")
+
+  let (c4x, c4w, _, c4_blk) = key_rect(60, w, h)
+  debug_assert(!c4_blk && c4w == 20.0, "C4 is white key")
+
+  // Hit lower half of C4 -> C4
+  match hit_test_keyboard(c4x + 10.0, h * 0.85, w, h) {
+    Some(p) => debug_assert(p == 60, "lower C4 hit returns MIDI 60")
+    None => debug_assert(false, "lower C4 hit must succeed")
+  }
+
+  // Hit upper part of C#4 -> C#4 (61) wins over underlying white keys
+  let (csx, csw, csh, cs_blk) = key_rect(61, w, h)
+  debug_assert(cs_blk, "C#4 is black key")
+  match hit_test_keyboard(csx + csw * 0.5, csh * 0.5, w, h) {
+    Some(p) => debug_assert(p == 61, "upper C#4 hit returns MIDI 61")
+    None => debug_assert(false, "C#4 hit must succeed")
+  }
+
+  debug_assert(qwerty_to_semitone(1097) == Some(0), "web 'a' -> C")
+  debug_assert(qwerty_to_semitone(75) == Some(12), "native 'K' -> C+1")
+  debug_assert(is_space_key(1032) && is_space_key(32), "space key recognized")
+}
+
+test "mujica_ui Apple Two-Layer UI audit, playback audio dispatch, mode switch, edit/undo, and SMF export" {
+  lg::set_dark(Some(true))
+  let worker = ui::Worker::inline(handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker, config=StudioConfig::{
+        initial_demo: 0,
+        initial_theme: mujica_core::StageTheme::Obsidian,
+        initial_mode: mujica_core::StudioMode::Perform,
+        initial_pos_secs: 2.2,
+        initial_inspector_open: true,
+        initial_playing: false,
+      })
+    },
+    w=1280.0,
+    h=780.0,
+    theme=lg::ui_theme,
+  )
+
+  // 1. Initial Perform Stage state + Apple Two-Layer Liquid Glass gate
+  debug_assert(t.find("Mujica Studio").is_some(), "header title rendered")
+  debug_assert(t.find("Play").is_some(), "Play button rendered")
+  debug_assert(t.find("Export .mid (SMF)").is_some(), "Export button rendered")
+  lg::assert_apple_ui(t, label="mujica_perform_initial")
+
+  // 2. Press Play and verify worker receives NoteOn events on playback
+  t.click(view::Role::Button, label="Play")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Pause").is_some(), "Play switches label to Pause")
+  // Step playback forward ~400ms so new notes cross playhead
+  let mut step = 0
+  while step < 30 {
+    t.frame(ms=16.0)
+    step += 1
+  }
+  debug_assert(t.find("Audio: 0").is_none(), "playback dispatched NoteOn events to audio worker")
+
+  // 3. Stop resets playback cleanly
+  t.click(view::Role::Button, label="Stop")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Play").is_some(), "Stop restores Play button")
+  lg::assert_apple_ui(t, label="mujica_after_stop")
+
+  // 4. Transpose +1 Semi -> Undo -> Redo
+  t.click(view::Role::Button, label="+1 Semi")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Transposed +1 semitone").is_some(), "transpose updated status")
+  t.click(view::Role::Button, label="Undo")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Undid last edit").is_some(), "undo worked")
+
+  // 5. Export SMF MIDI on worker
+  t.click(view::Role::Button, label="Export .mid (SMF)")
+  t.frame(ms=16.0)
+  debug_assert(t.find("SMF Type 1").is_some(), "SMF export reported byte/note summary")
+
+  // 6. Toggle Inspector drawer off -> full-bleed stage passes Apple UI gate
+  t.click(view::Role::Button, label="Studio FX")
+  t.frame(ms=16.0)
+  lg::assert_apple_ui(t, label="mujica_fullscreen_stage")
+
+  worker.close()
+  t.dispose()
+}

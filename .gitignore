@@ -1,0 +1,15 @@
+# Build outputs & binaries
+out/
+shots/
+web/mujica_web.wasm
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+
+# Caches & editor files
+.pion-cache/
+.DS_Store
+Thumbs.db
+*.swp

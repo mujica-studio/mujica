@@ -1,0 +1,32 @@
+// Native desktop entry point for Mujica Studio (macOS Metal / Linux GLES3 / Windows).
+// Runs `mujica_ui::build_view` on the main UI thread while `ui::Worker` dispatches
+// audio/MIDI commands to a dedicated background worker thread via `ui::Worker::pair()`.
+
+import "host"
+import "lg"
+import "mujica_ui"
+import "ui"
+import "view"
+
+pub fn main(world : World) -> Int {
+  host::install()
+  lg::set_dark(Some(true))
+  view::faults_stop.v = false
+  let (worker, ctx) : (ui::Worker[mujica_ui::Cmd, mujica_ui::Ev], ui::WorkerCtx[mujica_ui::Cmd, mujica_ui::Ev]) = ui::Worker::pair()
+  scope(world, fn(s : Scope) -> Unit {
+    spawn(s, fn() -> Unit {
+      ctx.run_loop(fn(cmd : mujica_ui::Cmd, emit : (mujica_ui::Ev) -> Unit) -> Unit {
+        mujica_ui::handle_cmd_native(world, cmd, emit)
+      })
+    })
+    ui::run(
+      "Mujica Studio · Liquid Glass Piano Stage",
+      fn(root : view::View) -> Unit {
+        mujica_ui::build_view(root, worker)
+      },
+      theme=lg::ui_theme,
+    )
+    worker.close()
+  })
+  0
+}

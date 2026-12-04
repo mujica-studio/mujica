@@ -1,0 +1,371 @@
+// Core music studio data model, concert stage color themes, and pure color/pitch utilities.
+// Zero UI or OS dependencies — shared identically by Native (macOS/Windows/Linux) and WebGL2 (wasm32).
+
+pub enum StageTheme {
+  Obsidian
+  Concert
+  Ember
+  Aurora
+}
+
+pub enum StudioMode {
+  Perform
+  Roll
+}
+
+pub struct ThemePalette {
+  pub name : String
+  pub bg_top : Int64
+  pub bg_mid : Int64
+  pub bg_bottom : Int64
+  pub aurora_a : Int64
+  pub aurora_b : Int64
+  pub grid_bar : Int64
+  pub grid_octave : Int64
+  pub strike_line : Int64
+  pub rh_body : Int64
+  pub rh_core : Int64
+  pub rh_glow : Int64
+  pub lh_body : Int64
+  pub lh_core : Int64
+  pub lh_glow : Int64
+  pub live_body : Int64
+  pub live_core : Int64
+  pub live_glow : Int64
+  pub spark_a : Int64
+  pub spark_b : Int64
+  pub keybed_bg : Int64
+}
+
+pub struct Note {
+  pub id : Int
+  pub pitch : Int
+  pub start_tick : Int
+  pub duration_ticks : Int
+  pub velocity : Int
+  pub channel : Int
+  pub track : Int
+}
+
+pub struct Track {
+  pub id : Int
+  pub name : String
+  pub muted : Bool
+  pub solo : Bool
+}
+
+pub struct SustainEvent {
+  pub tick : Int
+  pub down : Bool
+}
+
+pub struct Project {
+  pub title : String
+  pub composer : String
+  pub ppq : Int
+  pub bpm : Double
+  pub split_pitch : Int
+  pub tracks : Array[Track]
+  pub notes : Array[Note]
+  pub sustain : Array[SustainEvent]
+  pub next_note_id : Int
+}
+
+pub fn clamp_int(v : Int, lo : Int, hi : Int) -> Int {
+  if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn clamp_f(v : Double, lo : Double, hi : Double) -> Double {
+  if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Pack 0..255 RGBA channels into Invar's 0xRRGGBBAAL Int64 color format.
+pub fn rgba(r : Int, g : Int, b : Int, a : Int) -> Int64 {
+  let cr = clamp_int(r, 0, 255).to_int64()
+  let cg = clamp_int(g, 0, 255).to_int64()
+  let cb = clamp_int(b, 0, 255).to_int64()
+  let ca = clamp_int(a, 0, 255).to_int64()
+  (cr << 24) | (cg << 16) | (cb << 8) | ca
+}
+
+/// Replace the alpha byte (0.0 .. 1.0) of an 0xRRGGBBAAL color.
+pub fn with_alpha(color : Int64, alpha : Double) -> Int64 {
+  let a = (clamp_f(alpha, 0.0, 1.0) * 255.0).round().to_int().to_int64()
+  (color & 0xFFFFFF00L) | (a & 0xFFL)
+}
+
+/// Linearly blend two 0xRRGGBBAAL colors by t in [0, 1].
+pub fn lerp_color(c0 : Int64, c1 : Int64, t : Double) -> Int64 {
+  let u = clamp_f(t, 0.0, 1.0)
+  let r0 = ((c0 >> 24) & 0xFFL).to_int().to_double()
+  let g0 = ((c0 >> 16) & 0xFFL).to_int().to_double()
+  let b0 = ((c0 >> 8) & 0xFFL).to_int().to_double()
+  let a0 = (c0 & 0xFFL).to_int().to_double()
+  let r1 = ((c1 >> 24) & 0xFFL).to_int().to_double()
+  let g1 = ((c1 >> 16) & 0xFFL).to_int().to_double()
+  let b1 = ((c1 >> 8) & 0xFFL).to_int().to_double()
+  let a1 = (c1 & 0xFFL).to_int().to_double()
+  rgba(
+    (r0 + (r1 - r0) * u).round().to_int(),
+    (g0 + (g1 - g0) * u).round().to_int(),
+    (b0 + (b1 - b0) * u).round().to_int(),
+    (a0 + (a1 - a0) * u).round().to_int(),
+  )
+}
+
+pub fn theme_index(theme : StageTheme) -> Int {
+  match theme {
+    StageTheme::Obsidian => 0
+    StageTheme::Concert => 1
+    StageTheme::Ember => 2
+    StageTheme::Aurora => 3
+  }
+}
+
+pub fn theme_from_index(idx : Int) -> StageTheme {
+  match idx {
+    1 => StageTheme::Concert
+    2 => StageTheme::Ember
+    3 => StageTheme::Aurora
+    _ => StageTheme::Obsidian
+  }
+}
+
+pub fn theme_palette(theme : StageTheme) -> ThemePalette {
+  match theme {
+    StageTheme::Obsidian => ThemePalette::{
+      name: "Obsidian",
+      bg_top: 0x05070EFFL,
+      bg_mid: 0x0A1022FFL,
+      bg_bottom: 0x111A34FFL,
+      aurora_a: 0x2278FF30L,
+      aurora_b: 0x8F4CFF28L,
+      grid_bar: 0xFFFFFF14L,
+      grid_octave: 0x7EB8FF26L,
+      strike_line: 0x76D8FFFFL,
+      rh_body: 0x35B8FFFFL,
+      rh_core: 0xD2F5FFFFL,
+      rh_glow: 0x269BFF99L,
+      lh_body: 0x9F6BFFL * 0x100L + 0xFFL,
+      lh_core: 0xEAD9FFFFL,
+      lh_glow: 0x8A4FFF99L,
+      live_body: 0x2CE8B5FFL,
+      live_core: 0xD8FFF3FFL,
+      live_glow: 0x24DBA8AAL,
+      spark_a: 0x7BE4FFFFL,
+      spark_b: 0xCFA8FFFFL,
+      keybed_bg: 0x070910FFL,
+    }
+    StageTheme::Concert => ThemePalette::{
+      name: "Concert",
+      bg_top: 0x0B0810FFL,
+      bg_mid: 0x161124FFL,
+      bg_bottom: 0x231A35FFL,
+      aurora_a: 0xF5B95228L,
+      aurora_b: 0x508BFF24L,
+      grid_bar: 0xFFE8C214L,
+      grid_octave: 0xF5C97B2AL,
+      strike_line: 0xFFD984FFL,
+      rh_body: 0xF6B74BFFL,
+      rh_core: 0xFFF3D4FFL,
+      rh_glow: 0xF0A03099L,
+      lh_body: 0x4E94FFFFL,
+      lh_core: 0xD8EAFFFFL,
+      lh_glow: 0x3878FF99L,
+      live_body: 0xFF7B9CFFL,
+      live_core: 0xFFE2EAFFL,
+      live_glow: 0xFF5A84AAL,
+      spark_a: 0xFFE299FFL,
+      spark_b: 0x90C4FFFFL,
+      keybed_bg: 0x0B090EFFL,
+    }
+    StageTheme::Ember => ThemePalette::{
+      name: "Ember",
+      bg_top: 0x0F0507FFL,
+      bg_mid: 0x1E0B10FFL,
+      bg_bottom: 0x2E1117FFL,
+      aurora_a: 0xFF4D2A34L,
+      aurora_b: 0xFFB0202AL,
+      grid_bar: 0xFFD6C214L,
+      grid_octave: 0xFF8A5C28L,
+      strike_line: 0xFF9E4AFFL,
+      rh_body: 0xFF6B35FFL,
+      rh_core: 0xFFE7CEFFL,
+      rh_glow: 0xFF4818A8L,
+      lh_body: 0xFF3366FFL,
+      lh_core: 0xFFD2E0FFL,
+      lh_glow: 0xE61F5899L,
+      live_body: 0xFFD447FFL,
+      live_core: 0xFFF8D6FFL,
+      live_glow: 0xFFB81CAAL,
+      spark_a: 0xFFBE66FFL,
+      spark_b: 0xFF6B94FFL,
+      keybed_bg: 0x100709FFL,
+    }
+    StageTheme::Aurora => ThemePalette::{
+      name: "Aurora",
+      bg_top: 0x040C10FFL,
+      bg_mid: 0x081B24FFL,
+      bg_bottom: 0x0E2B36FFL,
+      aurora_a: 0x1EF5B832L,
+      aurora_b: 0x38A0FF2EL,
+      grid_bar: 0xD2FFF016L,
+      grid_octave: 0x62F5CE2AL,
+      strike_line: 0x63FFD6FFL,
+      rh_body: 0x24E5B5FFL,
+      rh_core: 0xDAFFF5FFL,
+      rh_glow: 0x12CE9E9CL,
+      lh_body: 0x3E98FFFFL,
+      lh_core: 0xD9EEFFFFL,
+      lh_glow: 0x2678FF99L,
+      live_body: 0xB878FFFFL,
+      live_core: 0xF0E0FFFFL,
+      live_glow: 0x9C54FFAAL,
+      spark_a: 0x82FFE0FFL,
+      spark_b: 0x88D0FFFFL,
+      keybed_bg: 0x050C0FFFL,
+    }
+  }
+}
+
+pub fn is_black_key(pitch : Int) -> Bool {
+  let pc = ((pitch % 12) + 12) % 12
+  pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10
+}
+
+pub fn pitch_name(pitch : Int) -> String {
+  let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+  let pc = ((pitch % 12) + 12) % 12
+  let oct = (pitch / 12) - 1
+  "\{names[pc]}\{oct}"
+}
+
+pub fn ticks_to_secs(ticks : Int, ppq : Int, bpm : Double) -> Double {
+  let safe_ppq = if ppq <= 0 { 480 } else { ppq }
+  let safe_bpm = if bpm < 20.0 { 20.0 } else { bpm }
+  (ticks.to_double() / safe_ppq.to_double()) * (60.0 / safe_bpm)
+}
+
+pub fn secs_to_ticks(secs : Double, ppq : Int, bpm : Double) -> Int {
+  let safe_ppq = if ppq <= 0 { 480 } else { ppq }
+  let safe_bpm = if bpm < 20.0 { 20.0 } else { bpm }
+  let beats = secs * (safe_bpm / 60.0)
+  (beats * safe_ppq.to_double()).round().to_int()
+}
+
+pub fn project_duration_ticks(proj : Project) -> Int {
+  let mut max_end = proj.ppq * 4
+  let n = proj.notes.length()
+  let mut i = 0
+  while i < n {
+    let note = proj.notes[i]
+    let end = note.start_tick + note.duration_ticks
+    if end > max_end {
+      max_end = end
+    }
+    i += 1
+  }
+  max_end
+}
+
+pub fn project_duration_secs(proj : Project) -> Double {
+  ticks_to_secs(project_duration_ticks(proj), proj.ppq, proj.bpm)
+}
+
+/// Determine whether a note belongs to Right Hand (true) or Left Hand (false).
+/// Track 0 = Right Hand, Track 1 = Left Hand when multi-track, otherwise split by `split_pitch`.
+pub fn is_right_hand(proj : Project, note : Note) -> Bool {
+  if proj.tracks.length() >= 2 {
+    if note.track == 0 {
+      note.pitch >= proj.split_pitch - 7
+    } else if note.track == 1 {
+      false
+    } else {
+      note.pitch >= proj.split_pitch
+    }
+  } else {
+    note.pitch >= proj.split_pitch
+  }
+}
+
+pub fn is_track_audible(proj : Project, track_id : Int) -> Bool {
+  let mut any_solo = false
+  let n = proj.tracks.length()
+  let mut i = 0
+  while i < n {
+    if proj.tracks[i].solo {
+      any_solo = true
+    }
+    i += 1
+  }
+  i = 0
+  while i < n {
+    let tr = proj.tracks[i]
+    if tr.id == track_id {
+      if any_solo {
+        return tr.solo && !tr.muted
+      }
+      return !tr.muted
+    }
+    i += 1
+  }
+  !any_solo
+}
+
+pub fn clone_notes(notes : Array[Note]) -> Array[Note] {
+  let out : Array[Note] = []
+  let n = notes.length()
+  let mut i = 0
+  while i < n {
+    out.push(notes[i])
+    i += 1
+  }
+  out
+}
+
+pub fn clone_tracks(tracks : Array[Track]) -> Array[Track] {
+  let out : Array[Track] = []
+  let n = tracks.length()
+  let mut i = 0
+  while i < n {
+    out.push(tracks[i])
+    i += 1
+  }
+  out
+}
+
+pub fn clone_sustain(events : Array[SustainEvent]) -> Array[SustainEvent] {
+  let out : Array[SustainEvent] = []
+  let n = events.length()
+  let mut i = 0
+  while i < n {
+    out.push(events[i])
+    i += 1
+  }
+  out
+}
+
+pub fn clone_project(proj : Project) -> Project {
+  Project::{
+    title: proj.title,
+    composer: proj.composer,
+    ppq: proj.ppq,
+    bpm: proj.bpm,
+    split_pitch: proj.split_pitch,
+    tracks: clone_tracks(proj.tracks),
+    notes: clone_notes(proj.notes),
+    sustain: clone_sustain(proj.sustain),
+    next_note_id: proj.next_note_id,
+  }
+}
+
+pub fn format_timecode(secs : Double) -> String {
+  let clamped = if secs < 0.0 { 0.0 } else { secs }
+  let total_tenths = (clamped * 10.0).floor().to_int()
+  let tenths = total_tenths % 10
+  let total_secs = total_tenths / 10
+  let mins = total_secs / 60
+  let rem_secs = total_secs % 60
+  let sec_str = if rem_secs < 10 { "0\{rem_secs}" } else { "\{rem_secs}" }
+  "\{mins}:\{sec_str}.\{tenths}"
+}
