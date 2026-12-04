@@ -4,6 +4,7 @@
 
 import "host"
 import "lg"
+import "mujica_synth"
 import "mujica_ui"
 import "ui"
 import "view"
@@ -12,11 +13,11 @@ pub fn main(world : World) -> Int {
   host::install()
   lg::set_dark(Some(true))
   view::faults_stop.v = false
-  let (worker, ctx) : (ui::Worker[mujica_ui::Cmd, mujica_ui::Ev], ui::WorkerCtx[mujica_ui::Cmd, mujica_ui::Ev]) = ui::Worker::pair()
+  let (worker, ctx) : (ui::Worker[mujica_synth::Cmd, mujica_synth::Ev], ui::WorkerCtx[mujica_synth::Cmd, mujica_synth::Ev]) = ui::Worker::pair()
   scope(world, fn(s : Scope) -> Unit {
     spawn(s, fn() -> Unit {
-      ctx.run_loop(fn(cmd : mujica_ui::Cmd, emit : (mujica_ui::Ev) -> Unit) -> Unit {
-        mujica_ui::handle_cmd_native(world, cmd, emit)
+      ctx.run_loop(fn(cmd : mujica_synth::Cmd, emit : (mujica_synth::Ev) -> Unit) -> Unit {
+        mujica_synth::handle_cmd_native(world, cmd, emit)
       })
     })
     ui::run(

@@ -30,6 +30,27 @@ rev = "88db86685deae9fb81b4c89b091ff6f3623401fd"
 subdir = "packages/lg"
 
 [[package]]
+name = "mujica_midi"
+git = "https://github.com/mujica-studio/midi.git"
+ref = "tag:v0.1.0"
+rev = "ae1c9c3e76f2c3f2baa0294f6973c4143c9a33d1"
+subdir = ""
+
+[[package]]
+name = "mujica_stage"
+git = "https://github.com/mujica-studio/stage.git"
+ref = "tag:v0.1.0"
+rev = "c251f09ebe16345b12023bf6d640447f0446b71a"
+subdir = ""
+
+[[package]]
+name = "mujica_synth"
+git = "https://github.com/mujica-studio/synth.git"
+ref = "tag:v0.1.0"
+rev = "3aa0103e5ca3fa9ecbbce8fd9d23c67d7117c453"
+subdir = ""
+
+[[package]]
 name = "paint"
 git = "https://github.com/AFK-surf/invar.git"
 ref = "rev:88db86685deae9fb81b4c89b091ff6f3623401fd"

@@ -1,10 +1,11 @@
 // Browser WebGL2 + WebAssembly entry point for Mujica Studio.
 // Bridges audio NoteOn/NoteOff/Sustain events to the browser Web Audio synthesizer
-// via `mujica_ui::handle_cmd_web` (`hostapi::log("__MUJICA_AUDIO__:...")`).
+// via `mujica_synth::handle_cmd_web` (`__MUJICA_AUDIO__:*`).
 
 import "host_web"
 import "lg"
-import "mujica_core"
+import "mujica_midi"
+import "mujica_synth"
 import "mujica_ui"
 import "ui"
 import "view"
@@ -16,18 +17,18 @@ fn parse_demo_env() -> Int {
   else { 0 }
 }
 
-fn parse_theme_env() -> mujica_core::StageTheme {
+fn parse_theme_env() -> mujica_midi::StageTheme {
   let t = ui::env("theme")
-  if t == "concert" || t == "1" { mujica_core::StageTheme::Concert }
-  else if t == "ember" || t == "2" { mujica_core::StageTheme::Ember }
-  else if t == "aurora" || t == "3" { mujica_core::StageTheme::Aurora }
-  else { mujica_core::StageTheme::Obsidian }
+  if t == "concert" || t == "1" { mujica_midi::StageTheme::Concert }
+  else if t == "ember" || t == "2" { mujica_midi::StageTheme::Ember }
+  else if t == "aurora" || t == "3" { mujica_midi::StageTheme::Aurora }
+  else { mujica_midi::StageTheme::Obsidian }
 }
 
-fn parse_mode_env() -> mujica_core::StudioMode {
+fn parse_mode_env() -> mujica_midi::StudioMode {
   let m = ui::env("mode")
-  if m == "roll" || m == "editor" { mujica_core::StudioMode::Roll }
-  else { mujica_core::StudioMode::Perform }
+  if m == "roll" || m == "editor" { mujica_midi::StudioMode::Roll }
+  else { mujica_midi::StudioMode::Perform }
 }
 
 fn main() -> Unit {
@@ -45,7 +46,7 @@ fn main() -> Unit {
   ui::run(
     "Mujica Studio · Liquid Glass Piano Stage",
     fn(root : view::View) -> Unit {
-      let worker = ui::Worker::inline(mujica_ui::handle_cmd_web)
+      let worker = ui::Worker::inline(mujica_synth::handle_cmd_web)
       mujica_ui::build_view(root, worker, config=cfg)
     },
     theme=lg::ui_theme,

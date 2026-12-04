@@ -1,7 +1,0 @@
-[package]
-name = "mujica_core"
-version = "0.1.0"
-license = "MIT"
-
-[dependencies]
-dmath = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/dmath" }

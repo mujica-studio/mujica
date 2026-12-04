@@ -11,8 +11,5 @@ if grep -rn "Glass::liquid" "$ROOT/packages/mujica_ui/src" | grep -vE ":[0-9]+:[
 fi
 echo "OK: 0 direct Glass::liquid calls."
 
-echo "==> Running mujica_core tests"
-"$PIONC" test "$ROOT/packages/mujica_core"
-
 echo "==> Running mujica_ui tests (including lg::assert_apple_ui)"
 "$PIONC" test "$ROOT/packages/mujica_ui"

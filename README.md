@@ -2,26 +2,21 @@
 
 A pure **Pion** + **[Invar](https://github.com/AFK-surf/invar)** GPU-accelerated piano performance stage, Piano Roll MIDI editor, and cross-platform studio — zero DOM widgets, Apple Two-Layer Liquid Glass UI, compiling to both native desktop binaries and WebGL2 + WebAssembly.
 
-## Architecture
+## Modular Architecture (`mujica-studio`)
 
-| Package | Responsibility |
-| --- | --- |
-| `packages/mujica_core` | Pure music data model, 4 cinema stage themes (`Obsidian`, `Concert`, `Ember`, `Aurora`), 3 built-in piano pieces, Standard MIDI File (SMF Type 0/1) encoder & decoder, undo/redo editor history, and real-time playback/sustain event engine. |
-| `packages/mujica_ui` | Apple Two-Layer Liquid Glass UI (`packages/lg`), dual-thread `ui::Worker` audio/MIDI command protocol, cinema GPU Perform Stage (feathered aurora + falling note ribbons + key blooms + spark particles + 88-key interactive grand keyboard), Piano Roll editor with CC 64 sustain lane, and deterministic UI audit tests (`lg::assert_apple_ui`). |
-| `packages/mujica_app` | Native desktop entrypoint (`ui::Worker::pair()` + `scope`/`spawn` dual-thread runtime). |
-| `packages/mujica_web` | WebGL2 + WebAssembly entrypoint bridged to a polyphonic Web Audio concert grand synthesizer in `web/index.html`. |
-| `packages/mujica_shots` | Headless 2x Retina GPU screenshot renderer via Invar `film::picture`. |
+`mujica-studio/mujica` is the flagship studio app composing three reusable open-source libraries via pinned Pion Git dependencies:
 
-## Prerequisites
-
-- [Pion](https://github.com/AFK-surf/pion) (`pionc2`, `qbe`, `libpionrt.a`)
-- C toolchain (`gcc` / `clang`) and platform graphics libraries required by Invar (`GLESv2` / `EGL` on Linux, Metal on macOS)
-- Node.js 18+ (for serving the WebGL2 preview locally)
+| Repository | Package | Responsibility |
+| --- | --- | --- |
+| **[mujica-studio/midi](https://github.com/mujica-studio/midi)** | `mujica_midi` | Zero-dependency pure Pion SMF Type 0/1 MIDI codec, music data model, immutable undo/redo editor, playback scheduler, and demo repertoire. |
+| **[mujica-studio/stage](https://github.com/mujica-studio/stage)** | `mujica_stage` | Invar GPU cinema Perform Stage (feathered aurora, falling note ribbons, blooms, sparks), 88-key interactive keyboard geometry, and Piano Roll + sustain lane. |
+| **[mujica-studio/synth](https://github.com/mujica-studio/synth)** | `mujica_synth` | Cross-platform audio worker protocol (`Cmd`/`Ev`, `__MUJICA_AUDIO__` wire) and standalone polyphonic Web Audio concert grand synthesizer (`web/mujica_synth.mjs`). |
+| **[mujica-studio/mujica](https://github.com/mujica-studio/mujica)** | `mujica_ui`, `mujica_app`, `mujica_web`, `mujica_shots` | Apple Two-Layer Liquid Glass studio shell, native dual-thread desktop entry, WebGL2 + Web Audio web entry, and headless 2x Retina GPU screenshot renderer. |
 
 ## Quick Start
 
 ```bash
-# Run unit tests + Apple Two-Layer UI audit + static Glass::liquid check
+# Run Apple Two-Layer UI audit + integration tests + static Glass::liquid check
 bash scripts/test.sh
 
 # Build WebGL2 + WASM bundle and launch local preview on http://127.0.0.1:4180

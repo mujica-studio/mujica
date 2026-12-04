@@ -6,14 +6,16 @@
 import "kit"
 import "lg"
 import "signals"
-import "mujica_core"
+import "mujica_midi"
+import "mujica_stage"
+import "mujica_synth"
 import "ui"
 import "view"
 
 pub struct StudioConfig {
   pub initial_demo : Int
-  pub initial_theme : mujica_core::StageTheme
-  pub initial_mode : mujica_core::StudioMode
+  pub initial_theme : mujica_midi::StageTheme
+  pub initial_mode : mujica_midi::StudioMode
   pub initial_pos_secs : Double
   pub initial_inspector_open : Bool
   pub initial_playing : Bool
@@ -22,8 +24,8 @@ pub struct StudioConfig {
 pub fn default_config() -> StudioConfig {
   StudioConfig::{
     initial_demo: 0,
-    initial_theme: mujica_core::StageTheme::Obsidian,
-    initial_mode: mujica_core::StudioMode::Perform,
+    initial_theme: mujica_midi::StageTheme::Obsidian,
+    initial_mode: mujica_midi::StudioMode::Perform,
     initial_pos_secs: 0.0,
     initial_inspector_open: true,
     initial_playing: false,
@@ -32,32 +34,32 @@ pub fn default_config() -> StudioConfig {
 
 pub fn build_view(
   root : view::View,
-  worker : ui::Worker[Cmd, Ev],
+  worker : ui::Worker[mujica_synth::Cmd, mujica_synth::Ev],
   config~ : StudioConfig = default_config(),
 ) -> Unit {
   let demo_idx = signals::signal(config.initial_demo)
-  let project_box : Array[mujica_core::Project] = [mujica_core::demo_by_index(config.initial_demo)]
+  let project_box : Array[mujica_midi::Project] = [mujica_midi::demo_by_index(config.initial_demo)]
   let project_rev = signals::signal(0)
-  let get_project = fn() -> mujica_core::Project {
+  let get_project = fn() -> mujica_midi::Project {
     let _ = project_rev.get()
     project_box[0]
   }
-  let get_project_untracked = fn() -> mujica_core::Project {
+  let get_project_untracked = fn() -> mujica_midi::Project {
     project_box[0]
   }
-  let set_project = fn(next : mujica_core::Project) -> Unit {
+  let set_project = fn(next : mujica_midi::Project) -> Unit {
     project_box[0] = next
     project_rev.set(project_rev.untracked() + 1)
   }
-  let history = mujica_core::EditorHistory::new()
+  let history = mujica_midi::EditorHistory::new()
   let undo_avail = signals::signal(false)
   let redo_avail = signals::signal(false)
 
   let mode_idx = signals::signal(match config.initial_mode {
-    mujica_core::StudioMode::Perform => 0
-    mujica_core::StudioMode::Roll => 1
+    mujica_midi::StudioMode::Perform => 0
+    mujica_midi::StudioMode::Roll => 1
   })
-  let theme_idx = signals::signal(mujica_core::theme_index(config.initial_theme))
+  let theme_idx = signals::signal(mujica_midi::theme_index(config.initial_theme))
   let playing = signals::signal(config.initial_playing)
   let looping = signals::signal(true)
   let pos_secs = signals::signal(config.initial_pos_secs)
@@ -80,7 +82,7 @@ pub fn build_view(
     redo_avail.set(history.can_redo())
   }
 
-  let apply_edit = fn(next : mujica_core::Project, msg : String) -> Unit {
+  let apply_edit = fn(next : mujica_midi::Project, msg : String) -> Unit {
     history.push_undo(get_project_untracked())
     set_project(next)
     bpm_val.set(next.bpm)
@@ -90,11 +92,11 @@ pub fn build_view(
   }
 
   let load_demo = fn(idx : Int) -> Unit {
-    let _ = worker.send(Cmd::AllNotesOff)
+    let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
     playing.set(false)
     pos_secs.set(0.0)
     demo_idx.set(idx)
-    let next = mujica_core::demo_by_index(idx)
+    let next = mujica_midi::demo_by_index(idx)
     set_project(next)
     bpm_val.set(next.bpm)
     split_pitch.set(next.split_pitch)
@@ -105,20 +107,20 @@ pub fn build_view(
   let press_live_key = fn(pitch : Int, vel : Int) -> Unit {
     let prev = live_pitch.untracked()
     if prev != pitch {
-      if prev >= midi_min && prev <= midi_max {
-        let _ = worker.send(Cmd::NoteOff(prev))
+      if prev >= mujica_stage::midi_min && prev <= mujica_stage::midi_max {
+        let _ = worker.send(mujica_synth::Cmd::NoteOff(prev))
       }
       live_pitch.set(pitch)
       live_age.set(0.0)
-      let _ = worker.send(Cmd::NoteOn(pitch, vel))
-      status_note.set("Live key: \{mujica_core::pitch_name(pitch)} (MIDI \{pitch})")
+      let _ = worker.send(mujica_synth::Cmd::NoteOn(pitch, vel))
+      status_note.set("Live key: \{mujica_midi::pitch_name(pitch)} (MIDI \{pitch})")
     }
   }
 
   let release_live_key = fn() -> Unit {
     let prev = live_pitch.untracked()
-    if prev >= midi_min && prev <= midi_max {
-      let _ = worker.send(Cmd::NoteOff(prev))
+    if prev >= mujica_stage::midi_min && prev <= mujica_stage::midi_max {
+      let _ = worker.send(mujica_synth::Cmd::NoteOff(prev))
       live_pitch.set(-1)
     }
   }
@@ -128,18 +130,18 @@ pub fn build_view(
     playing.set(now_playing)
     if now_playing {
       let proj = get_project_untracked()
-      let dur = mujica_core::project_duration_secs(proj)
+      let dur = mujica_midi::project_duration_secs(proj)
       if pos_secs.untracked() >= dur - 0.05 {
         pos_secs.set(0.0)
       }
       // Trigger notes at current start immediately if starting from 0
       if pos_secs.untracked() <= 0.001 {
-        let evs = mujica_core::collect_step_events(proj, 0.0, 0.016, true)
+        let evs = mujica_midi::collect_step_events(proj, 0.0, 0.016, true)
         let mut i = 0
         while i < evs.length() {
           match evs[i] {
-            mujica_core::SynthEvent::NoteOn(p, v) => { let _ = worker.send(Cmd::NoteOn(p, v)) }
-            mujica_core::SynthEvent::Sustain(d) => { let _ = worker.send(Cmd::Sustain(d)) }
+            mujica_midi::SynthEvent::NoteOn(p, v) => { let _ = worker.send(mujica_synth::Cmd::NoteOn(p, v)) }
+            mujica_midi::SynthEvent::Sustain(d) => { let _ = worker.send(mujica_synth::Cmd::Sustain(d)) }
             _ => ()
           }
           i += 1
@@ -147,8 +149,8 @@ pub fn build_view(
       }
       status_note.set("Playing \{proj.title}")
     } else {
-      let _ = worker.send(Cmd::AllNotesOff)
-      status_note.set("Paused at \{mujica_core::format_timecode(pos_secs.untracked())}")
+      let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
+      status_note.set("Paused at \{mujica_midi::format_timecode(pos_secs.untracked())}")
     }
   }
 
@@ -156,16 +158,16 @@ pub fn build_view(
     playing.set(false)
     pos_secs.set(0.0)
     release_live_key()
-    let _ = worker.send(Cmd::AllNotesOff)
+    let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
     status_note.set("Stopped · 0:00.0")
   }
 
-  worker.bind(fn(ev : Ev) -> Unit {
+  worker.bind(fn(ev : mujica_synth::Ev) -> Unit {
     match ev {
-      Ev::NoteTriggered(_pitch, _vel) => {
+      mujica_synth::Ev::NoteTriggered(_pitch, _vel) => {
         triggered_count.set(triggered_count.untracked() + 1)
       }
-      Ev::MidiExported(_bytes, _count, summary) => {
+      mujica_synth::Ev::MidiExported(_bytes, _count, summary) => {
         midi_status.set(summary)
         status_note.set(summary)
       }
@@ -175,25 +177,25 @@ pub fn build_view(
   // 60 FPS deterministic animation & playback step driver (active only while playing or live key glows)
   let _ = root.while_active_every(16.0, fn() -> Unit {
     let dt = 0.016
-    if live_pitch.untracked() >= midi_min {
+    if live_pitch.untracked() >= mujica_stage::midi_min {
       live_age.set(live_age.untracked() + dt)
     }
     if playing.untracked() {
       let proj = get_project_untracked()
       let prev = pos_secs.untracked()
-      let dur = mujica_core::project_duration_secs(proj)
+      let dur = mujica_midi::project_duration_secs(proj)
       let mut next = prev + dt
       if next >= dur {
-        let _ = worker.send(Cmd::AllNotesOff)
+        let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
         if looping.untracked() {
           next = 0.0
           pos_secs.set(0.0)
-          let evs = mujica_core::collect_step_events(proj, 0.0, 0.016, true)
+          let evs = mujica_midi::collect_step_events(proj, 0.0, 0.016, true)
           let mut i = 0
           while i < evs.length() {
             match evs[i] {
-              mujica_core::SynthEvent::NoteOn(p, v) => { let _ = worker.send(Cmd::NoteOn(p, v)) }
-              mujica_core::SynthEvent::Sustain(d) => { let _ = worker.send(Cmd::Sustain(d)) }
+              mujica_midi::SynthEvent::NoteOn(p, v) => { let _ = worker.send(mujica_synth::Cmd::NoteOn(p, v)) }
+              mujica_midi::SynthEvent::Sustain(d) => { let _ = worker.send(mujica_synth::Cmd::Sustain(d)) }
               _ => ()
             }
             i += 1
@@ -204,14 +206,14 @@ pub fn build_view(
           status_note.set("Finished \{proj.title}")
         }
       } else {
-        let evs = mujica_core::collect_step_events(proj, prev, next, false)
+        let evs = mujica_midi::collect_step_events(proj, prev, next, false)
         let mut i = 0
         while i < evs.length() {
           match evs[i] {
-            mujica_core::SynthEvent::NoteOn(p, v) => { let _ = worker.send(Cmd::NoteOn(p, v)) }
-            mujica_core::SynthEvent::NoteOff(p) => { let _ = worker.send(Cmd::NoteOff(p)) }
-            mujica_core::SynthEvent::Sustain(d) => { let _ = worker.send(Cmd::Sustain(d)) }
-            mujica_core::SynthEvent::AllOff => { let _ = worker.send(Cmd::AllNotesOff) }
+            mujica_midi::SynthEvent::NoteOn(p, v) => { let _ = worker.send(mujica_synth::Cmd::NoteOn(p, v)) }
+            mujica_midi::SynthEvent::NoteOff(p) => { let _ = worker.send(mujica_synth::Cmd::NoteOff(p)) }
+            mujica_midi::SynthEvent::Sustain(d) => { let _ = worker.send(mujica_synth::Cmd::Sustain(d)) }
+            mujica_midi::SynthEvent::AllOff => { let _ = worker.send(mujica_synth::Cmd::AllNotesOff) }
           }
           i += 1
         }
@@ -222,14 +224,14 @@ pub fn build_view(
 
   // Computer keyboard piano playing + Space Play/Pause
   let _ = root.on_key(fn(k : view::Key) -> Bool {
-    if is_space_key(k.code) {
+    if mujica_stage::is_space_key(k.code) {
       toggle_play()
       return true
     }
-    match qwerty_to_semitone(k.code) {
+    match mujica_stage::qwerty_to_semitone(k.code) {
       Some(semi) => {
         let base = (key_octave.untracked() + 1) * 12
-        let p = mujica_core::clamp_int(base + semi, midi_min, midi_max)
+        let p = mujica_midi::clamp_int(base + semi, mujica_stage::midi_min, mujica_stage::midi_max)
         press_live_key(p, 102)
         true
       }
@@ -245,7 +247,7 @@ pub fn build_view(
       title="Mujica Studio"
       subtitle_by={fn() {
         let proj = get_project()
-        let tc = mujica_core::format_timecode(pos_secs.get())
+        let tc = mujica_midi::format_timecode(pos_secs.get())
         let bpm_i = bpm_val.get().round().to_int()
         "\{proj.title} · \{bpm_i} BPM · \{tc}"
       }}
@@ -348,10 +350,10 @@ pub fn build_view(
                 None => canvas.laid_size()
               }
               let proj = get_project()
-              let theme = mujica_core::theme_from_index(theme_idx.get())
+              let theme = mujica_midi::theme_from_index(theme_idx.get())
               let pos = pos_secs.get()
               if mode_idx.get() == 0 {
-                build_stage_rects(cw, ch, StageRenderParams::{
+                mujica_stage::build_stage_rects(cw, ch, mujica_stage::StageRenderParams::{
                   project: proj,
                   theme: theme,
                   pos_secs: pos,
@@ -362,7 +364,7 @@ pub fn build_view(
                   lookahead_secs: 2.8,
                 })
               } else {
-                build_roll_rects(cw, ch, RollRenderParams::{
+                mujica_stage::build_roll_rects(cw, ch, mujica_stage::RollRenderParams::{
                   project: proj,
                   theme: theme,
                   pos_secs: pos,
@@ -378,10 +380,10 @@ pub fn build_view(
                 None => canvas.laid_size()
               }
               let proj = get_project()
-              let theme = mujica_core::theme_from_index(theme_idx.get())
+              let theme = mujica_midi::theme_from_index(theme_idx.get())
               let pos = pos_secs.get()
               if mode_idx.get() == 0 {
-                build_stage_lines(cw, ch, StageRenderParams::{
+                mujica_stage::build_stage_lines(cw, ch, mujica_stage::StageRenderParams::{
                   project: proj,
                   theme: theme,
                   pos_secs: pos,
@@ -392,7 +394,7 @@ pub fn build_view(
                   lookahead_secs: 2.8,
                 })
               } else {
-                build_roll_lines(cw, ch, RollRenderParams::{
+                mujica_stage::build_roll_lines(cw, ch, mujica_stage::RollRenderParams::{
                   project: proj,
                   theme: theme,
                   pos_secs: pos,
@@ -410,19 +412,19 @@ pub fn build_view(
                 return
               }
               if mode_idx.get() == 0 {
-                let key_h = stage_keybed_height(ch)
+                let key_h = mujica_stage::stage_keybed_height(ch)
                 let kb_top = ch - key_h
                 match d.kind {
                   view::DragIs::Down | view::DragIs::Moved => {
                     if d.y >= kb_top - 4.0 {
-                      match hit_test_keyboard(d.x, d.y - kb_top, cw, key_h) {
+                      match mujica_stage::hit_test_keyboard(d.x, d.y - kb_top, cw, key_h) {
                         Some(pitch) => press_live_key(pitch, 108)
                         None => ()
                       }
                     } else {
                       // Scrub playhead horizontally across stage
-                      let dur = mujica_core::project_duration_secs(get_project_untracked())
-                      let frac = mujica_core::clamp_f(d.x / cw, 0.0, 1.0)
+                      let dur = mujica_midi::project_duration_secs(get_project_untracked())
+                      let frac = mujica_midi::clamp_f(d.x / cw, 0.0, 1.0)
                       pos_secs.set(frac * dur)
                     }
                   }
@@ -434,28 +436,28 @@ pub fn build_view(
                 match d.kind {
                   view::DragIs::Down => {
                     let proj = get_project_untracked()
-                    let (hit_kind, a, b) = roll_hit_test(d.x, d.y, cw, ch, proj)
+                    let (hit_kind, a, b) = mujica_stage::roll_hit_test(d.x, d.y, cw, ch, proj)
                     if hit_kind == 0 {
-                      pos_secs.set(mujica_core::ticks_to_secs(a, proj.ppq, proj.bpm))
+                      pos_secs.set(mujica_midi::ticks_to_secs(a, proj.ppq, proj.bpm))
                     } else if hit_kind == 1 {
-                      let next = mujica_core::delete_note_by_id(proj, a)
+                      let next = mujica_midi::delete_note_by_id(proj, a)
                       selected_note_id.set(-1)
-                      apply_edit(next, "Removed \{mujica_core::pitch_name(b)} from roll")
+                      apply_edit(next, "Removed \{mujica_midi::pitch_name(b)} from roll")
                     } else if hit_kind == 2 {
                       let tr = if b >= proj.split_pitch { 0 } else { 1 }
-                      let next = mujica_core::add_note_to_project(proj, b, a, proj.ppq / 2, 96, tr)
+                      let next = mujica_midi::add_note_to_project(proj, b, a, proj.ppq / 2, 96, tr)
                       let new_id = next.next_note_id - 1
                       selected_note_id.set(new_id)
-                      let _ = worker.send(Cmd::NoteOn(b, 96))
-                      apply_edit(next, "Added \{mujica_core::pitch_name(b)} at tick \{a}")
+                      let _ = worker.send(mujica_synth::Cmd::NoteOn(b, 96))
+                      apply_edit(next, "Added \{mujica_midi::pitch_name(b)} at tick \{a}")
                     }
                   }
                   view::DragIs::Moved => {
-                    if d.y <= roll_ruler_h + 12.0 {
+                    if d.y <= mujica_stage::roll_ruler_h + 12.0 {
                       let proj = get_project_untracked()
-                      let (hit_kind, a, _) = roll_hit_test(d.x, 8.0, cw, ch, proj)
+                      let (hit_kind, a, _) = mujica_stage::roll_hit_test(d.x, 8.0, cw, ch, proj)
                       if hit_kind == 0 {
-                        pos_secs.set(mujica_core::ticks_to_secs(a, proj.ppq, proj.bpm))
+                        pos_secs.set(mujica_midi::ticks_to_secs(a, proj.ppq, proj.bpm))
                       }
                     }
                   }
@@ -475,9 +477,9 @@ pub fn build_view(
             <lg::Badge
               label_by={fn() {
                 let proj = get_project()
-                let sus = mujica_core::is_sustain_at(
+                let sus = mujica_midi::is_sustain_at(
                   proj,
-                  mujica_core::secs_to_ticks(pos_secs.get(), proj.ppq, proj.bpm),
+                  mujica_midi::secs_to_ticks(pos_secs.get(), proj.ppq, proj.bpm),
                 )
                 if sus { "Damper ON" } else { "Damper" }
               }}
@@ -521,7 +523,7 @@ pub fn build_view(
               selected={theme_idx}
               on_select={fn(i : Int) -> Unit {
                 theme_idx.set(i)
-                let pal = mujica_core::theme_palette(mujica_core::theme_from_index(i))
+                let pal = mujica_midi::theme_palette(mujica_midi::theme_from_index(i))
                 status_note.set("Stage theme: \{pal.name}")
               }}
               flat
@@ -544,7 +546,7 @@ pub fn build_view(
               value={bpm_val}
               on_change={fn(v : Double) -> Unit {
                 bpm_val.set(v)
-                set_project(mujica_core::set_project_bpm(get_project_untracked(), v))
+                set_project(mujica_midi::set_project_bpm(get_project_untracked(), v))
               }}
               label="Tempo BPM"
               min={40.0}
@@ -588,14 +590,14 @@ pub fn build_view(
             <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Hand Split" />
             <ui::Spacer />
             <lg::Badge
-              label_by={fn() { mujica_core::pitch_name(split_pitch.get()) }}
+              label_by={fn() { mujica_midi::pitch_name(split_pitch.get()) }}
               tone={.Accent}
             />
             <lg::Stepper
               value={split_pitch}
               on_change={fn(v : Int) -> Unit {
                 split_pitch.set(v)
-                set_project(mujica_core::set_project_split(get_project_untracked(), v))
+                set_project(mujica_midi::set_project_split(get_project_untracked(), v))
               }}
               min={48}
               max={72}
@@ -612,18 +614,18 @@ pub fn build_view(
               <lg::Button
                 flat
                 label="Right Hand"
-                active_by={fn() { mujica_core::is_track_audible(get_project(), 0) }}
+                active_by={fn() { mujica_midi::is_track_audible(get_project(), 0) }}
                 on_press=>{
-                  let next = mujica_core::toggle_track_mute(get_project_untracked(), 0)
+                  let next = mujica_midi::toggle_track_mute(get_project_untracked(), 0)
                   apply_edit(next, "Toggled Right Hand")
                 }
               />
               <lg::Button
                 flat
                 label="Left Hand"
-                active_by={fn() { mujica_core::is_track_audible(get_project(), 1) }}
+                active_by={fn() { mujica_midi::is_track_audible(get_project(), 1) }}
                 on_press=>{
-                  let next = mujica_core::toggle_track_mute(get_project_untracked(), 1)
+                  let next = mujica_midi::toggle_track_mute(get_project_untracked(), 1)
                   apply_edit(next, "Toggled Left Hand")
                 }
               />
@@ -637,7 +639,7 @@ pub fn build_view(
                 flat
                 label="-1 Semi"
                 on_press=>{
-                  let next = mujica_core::transpose_project(get_project_untracked(), -1)
+                  let next = mujica_midi::transpose_project(get_project_untracked(), -1)
                   apply_edit(next, "Transposed -1 semitone")
                 }
               />
@@ -645,7 +647,7 @@ pub fn build_view(
                 flat
                 label="+1 Semi"
                 on_press=>{
-                  let next = mujica_core::transpose_project(get_project_untracked(), 1)
+                  let next = mujica_midi::transpose_project(get_project_untracked(), 1)
                   apply_edit(next, "Transposed +1 semitone")
                 }
               />
@@ -654,7 +656,7 @@ pub fn build_view(
                 label="Quantize"
                 on_press=>{
                   let proj = get_project_untracked()
-                  let next = mujica_core::quantize_project(proj, proj.ppq / 4)
+                  let next = mujica_midi::quantize_project(proj, proj.ppq / 4)
                   apply_edit(next, "Quantized to 1/16 grid")
                 }
               />
@@ -665,7 +667,7 @@ pub fn build_view(
               label="Export .mid (SMF)"
               on_press=>{
                 let bpm_x10 = (bpm_val.untracked() * 10.0).round().to_int()
-                let _ = worker.send(Cmd::ExportDemoMidi(demo_idx.untracked(), bpm_x10, split_pitch.untracked()))
+                let _ = worker.send(mujica_synth::Cmd::ExportDemoMidi(demo_idx.untracked(), bpm_x10, split_pitch.untracked()))
               }
             />
             <ui::Text size={11.0} color=>{lg::surface().ink_secondary} text={midi_status} />
