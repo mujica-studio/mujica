@@ -48,45 +48,62 @@ fn main() -> Int {
     initial_mode: mujica_midi::StudioMode::Perform,
     initial_pos_secs: 2.35,
     initial_inspector_open: true,
+    initial_library_open: true,
     initial_playing: false,
   }
-  if !render_shot("\{out_dir}/01-perform-obsidian.png", cfg1, 1360.0, 820.0) {
+  if !render_shot("\{out_dir}/01-perform-obsidian.png", cfg1, 1440.0, 860.0) {
     failed += 1
   }
 
   let cfg2 = mujica_ui::StudioConfig::{
     initial_demo: 2,
     initial_theme: mujica_midi::StageTheme::Ember,
-    initial_mode: mujica_midi::StudioMode::Perform,
+    initial_mode: mujica_midi::StudioMode::Tracks,
     initial_pos_secs: 2.05,
-    initial_inspector_open: false,
+    initial_inspector_open: true,
+    initial_library_open: false,
     initial_playing: false,
   }
-  if !render_shot("\{out_dir}/02-perform-ember.png", cfg2, 1360.0, 820.0) {
+  if !render_shot("\{out_dir}/02-tracks-arrangement.png", cfg2, 1440.0, 860.0) {
     failed += 1
   }
 
   let cfg3 = mujica_ui::StudioConfig::{
-    initial_demo: 1,
-    initial_theme: mujica_midi::StageTheme::Aurora,
-    initial_mode: mujica_midi::StudioMode::Perform,
-    initial_pos_secs: 2.60,
-    initial_inspector_open: true,
-    initial_playing: false,
-  }
-  if !render_shot("\{out_dir}/03-perform-aurora.png", cfg3, 1360.0, 820.0) {
-    failed += 1
-  }
-
-  let cfg4 = mujica_ui::StudioConfig::{
     initial_demo: 0,
     initial_theme: mujica_midi::StageTheme::Concert,
     initial_mode: mujica_midi::StudioMode::Roll,
     initial_pos_secs: 2.35,
     initial_inspector_open: true,
+    initial_library_open: false,
     initial_playing: false,
   }
-  if !render_shot("\{out_dir}/04-piano-roll.png", cfg4, 1360.0, 820.0) {
+  if !render_shot("\{out_dir}/03-piano-roll.png", cfg3, 1440.0, 860.0) {
+    failed += 1
+  }
+
+  let cfg4 = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_midi::StageTheme::Aurora,
+    initial_mode: mujica_midi::StudioMode::Mixer,
+    initial_pos_secs: 2.35,
+    initial_inspector_open: false,
+    initial_library_open: true,
+    initial_playing: false,
+  }
+  if !render_shot("\{out_dir}/04-mixer-console.png", cfg4, 1440.0, 860.0) {
+    failed += 1
+  }
+
+  let cfg5 = mujica_ui::StudioConfig::{
+    initial_demo: 1,
+    initial_theme: mujica_midi::StageTheme::Aurora,
+    initial_mode: mujica_midi::StudioMode::Events,
+    initial_pos_secs: 2.60,
+    initial_inspector_open: false,
+    initial_library_open: false,
+    initial_playing: false,
+  }
+  if !render_shot("\{out_dir}/05-events-inspector.png", cfg5, 1440.0, 860.0) {
     failed += 1
   }
 

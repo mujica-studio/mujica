@@ -1,238 +1,91 @@
-// Main Pion-JSX view for Mujica Studio following Invar's Apple Two-Layer Liquid Glass architecture:
-// - Floating Liquid Glass chrome (<lg::NavBar>, <lg::BarPillGroup>, <lg::Segmented>, <lg::Button>)
-// - Solid Content Layer (GPU Perform Stage / Piano Roll + solid <lg::SurfaceCard> Inspector drawer)
-// Zero direct `paint::Glass::liquid(...)` calls; passes `lg::assert_apple_ui` at every state.
+// Mujica Studio v0.2.0 — Apple Two-Layer Liquid Glass Flagship DAW & Stage Shell.
+// Layer 1 (Floating Chrome): lg::NavBar, lg::Segmented (5 views), lg::BarPillGroup (Transport & Drawers).
+// Layer 2 (Solid Content): Left GM Library + 5 Views (Perform/Tracks/Roll/Mixer/Events) + Right Inspector.
+// Zero hand-written paint::Glass::liquid calls; verified by lg::assert_apple_ui across every state.
 
-import "kit"
 import "lg"
-import "signals"
+import "ui"
+import "view"
 import "mujica_midi"
 import "mujica_stage"
 import "mujica_synth"
-import "ui"
-import "view"
-
-pub struct StudioConfig {
-  pub initial_demo : Int
-  pub initial_theme : mujica_midi::StageTheme
-  pub initial_mode : mujica_midi::StudioMode
-  pub initial_pos_secs : Double
-  pub initial_inspector_open : Bool
-  pub initial_playing : Bool
-}
-
-pub fn default_config() -> StudioConfig {
-  StudioConfig::{
-    initial_demo: 0,
-    initial_theme: mujica_midi::StageTheme::Obsidian,
-    initial_mode: mujica_midi::StudioMode::Perform,
-    initial_pos_secs: 0.0,
-    initial_inspector_open: true,
-    initial_playing: false,
-  }
-}
 
 pub fn build_view(
   root : view::View,
   worker : ui::Worker[mujica_synth::Cmd, mujica_synth::Ev],
   config~ : StudioConfig = default_config(),
 ) -> Unit {
-  let demo_idx = signals::signal(config.initial_demo)
-  let project_box : Array[mujica_midi::Project] = [mujica_midi::demo_by_index(config.initial_demo)]
-  let project_rev = signals::signal(0)
-  let get_project = fn() -> mujica_midi::Project {
-    let _ = project_rev.get()
-    project_box[0]
-  }
-  let get_project_untracked = fn() -> mujica_midi::Project {
-    project_box[0]
-  }
-  let set_project = fn(next : mujica_midi::Project) -> Unit {
-    project_box[0] = next
-    project_rev.set(project_rev.untracked() + 1)
-  }
-  let history = mujica_midi::EditorHistory::new()
-  let undo_avail = signals::signal(false)
-  let redo_avail = signals::signal(false)
-
-  let mode_idx = signals::signal(match config.initial_mode {
-    mujica_midi::StudioMode::Perform => 0
-    mujica_midi::StudioMode::Roll => 1
-  })
-  let theme_idx = signals::signal(mujica_midi::theme_index(config.initial_theme))
-  let playing = signals::signal(config.initial_playing)
-  let looping = signals::signal(true)
-  let pos_secs = signals::signal(config.initial_pos_secs)
-  let bpm_val = signals::signal(project_box[0].bpm)
-  let bloom_val = signals::signal(100.0)
-  let particles_on = signals::signal(true)
-  let split_pitch = signals::signal(project_box[0].split_pitch)
-  let inspector_open = signals::signal(config.initial_inspector_open)
-
-  let live_pitch = signals::signal(-1)
-  let live_age = signals::signal(0.0)
-  let key_octave = signals::signal(4)
-  let selected_note_id = signals::signal(-1)
-  let status_note = signals::signal("Click keys, drag to glissando, or press Play")
-  let midi_status = signals::signal("Ready · SMF Type 1")
-  let triggered_count = signals::signal(0)
-
-  let sync_history_flags = fn() -> Unit {
-    undo_avail.set(history.can_undo())
-    redo_avail.set(history.can_redo())
-  }
-
-  let apply_edit = fn(next : mujica_midi::Project, msg : String) -> Unit {
-    history.push_undo(get_project_untracked())
-    set_project(next)
-    bpm_val.set(next.bpm)
-    split_pitch.set(next.split_pitch)
-    sync_history_flags()
-    status_note.set(msg)
-  }
-
-  let load_demo = fn(idx : Int) -> Unit {
-    let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
-    playing.set(false)
-    pos_secs.set(0.0)
-    demo_idx.set(idx)
-    let next = mujica_midi::demo_by_index(idx)
-    set_project(next)
-    bpm_val.set(next.bpm)
-    split_pitch.set(next.split_pitch)
-    selected_note_id.set(-1)
-    status_note.set("Loaded \{next.title} (\{next.notes.length()} notes)")
-  }
-
-  let press_live_key = fn(pitch : Int, vel : Int) -> Unit {
-    let prev = live_pitch.untracked()
-    if prev != pitch {
-      if prev >= mujica_stage::midi_min && prev <= mujica_stage::midi_max {
-        let _ = worker.send(mujica_synth::Cmd::NoteOff(prev))
-      }
-      live_pitch.set(pitch)
-      live_age.set(0.0)
-      let _ = worker.send(mujica_synth::Cmd::NoteOn(pitch, vel))
-      status_note.set("Live key: \{mujica_midi::pitch_name(pitch)} (MIDI \{pitch})")
-    }
-  }
-
-  let release_live_key = fn() -> Unit {
-    let prev = live_pitch.untracked()
-    if prev >= mujica_stage::midi_min && prev <= mujica_stage::midi_max {
-      let _ = worker.send(mujica_synth::Cmd::NoteOff(prev))
-      live_pitch.set(-1)
-    }
-  }
-
-  let toggle_play = fn() -> Unit {
-    let now_playing = !playing.untracked()
-    playing.set(now_playing)
-    if now_playing {
-      let proj = get_project_untracked()
-      let dur = mujica_midi::project_duration_secs(proj)
-      if pos_secs.untracked() >= dur - 0.05 {
-        pos_secs.set(0.0)
-      }
-      // Trigger notes at current start immediately if starting from 0
-      if pos_secs.untracked() <= 0.001 {
-        let evs = mujica_midi::collect_step_events(proj, 0.0, 0.016, true)
-        let mut i = 0
-        while i < evs.length() {
-          match evs[i] {
-            mujica_midi::SynthEvent::NoteOn(p, v) => { let _ = worker.send(mujica_synth::Cmd::NoteOn(p, v)) }
-            mujica_midi::SynthEvent::Sustain(d) => { let _ = worker.send(mujica_synth::Cmd::Sustain(d)) }
-            _ => ()
-          }
-          i += 1
-        }
-      }
-      status_note.set("Playing \{proj.title}")
-    } else {
-      let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
-      status_note.set("Paused at \{mujica_midi::format_timecode(pos_secs.untracked())}")
-    }
-  }
-
-  let stop_play = fn() -> Unit {
-    playing.set(false)
-    pos_secs.set(0.0)
-    release_live_key()
-    let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
-    status_note.set("Stopped · 0:00.0")
-  }
+  let s = StudioState::new(config, worker)
 
   worker.bind(fn(ev : mujica_synth::Ev) -> Unit {
     match ev {
-      mujica_synth::Ev::NoteTriggered(_pitch, _vel) => {
-        triggered_count.set(triggered_count.untracked() + 1)
+      mujica_synth::Ev::NoteTriggered(_ch, _pitch, _vel) => {
+        s.audio_count.set(s.audio_count.untracked() + 1)
       }
       mujica_synth::Ev::MidiExported(_bytes, _count, summary) => {
-        midi_status.set(summary)
-        status_note.set(summary)
+        s.midi_status.set(summary)
+        s.status_msg.set(summary)
+      }
+      mujica_synth::Ev::WavExported(_bytes, _sr, summary) => {
+        s.midi_status.set(summary)
+        s.status_msg.set(summary)
+      }
+      mujica_synth::Ev::SettingsSaved(_json) => ()
+      mujica_synth::Ev::StatusInfo(info) => {
+        s.midi_status.set(info)
+        s.status_msg.set(info)
       }
     }
   })
 
-  // 60 FPS deterministic animation & playback step driver (active only while playing or live key glows)
+  // 60 FPS deterministic animation, playback, metronome, live-trail decay & file-picker poll
   let _ = root.while_active_every(16.0, fn() -> Unit {
-    let dt = 0.016
-    if live_pitch.untracked() >= mujica_stage::midi_min {
-      live_age.set(live_age.untracked() + dt)
-    }
-    if playing.untracked() {
-      let proj = get_project_untracked()
-      let prev = pos_secs.untracked()
-      let dur = mujica_midi::project_duration_secs(proj)
-      let mut next = prev + dt
-      if next >= dur {
-        let _ = worker.send(mujica_synth::Cmd::AllNotesOff)
-        if looping.untracked() {
-          next = 0.0
-          pos_secs.set(0.0)
-          let evs = mujica_midi::collect_step_events(proj, 0.0, 0.016, true)
-          let mut i = 0
-          while i < evs.length() {
-            match evs[i] {
-              mujica_midi::SynthEvent::NoteOn(p, v) => { let _ = worker.send(mujica_synth::Cmd::NoteOn(p, v)) }
-              mujica_midi::SynthEvent::Sustain(d) => { let _ = worker.send(mujica_synth::Cmd::Sustain(d)) }
-              _ => ()
-            }
-            i += 1
-          }
-        } else {
-          playing.set(false)
-          pos_secs.set(dur)
-          status_note.set("Finished \{proj.title}")
-        }
-      } else {
-        let evs = mujica_midi::collect_step_events(proj, prev, next, false)
-        let mut i = 0
-        while i < evs.length() {
-          match evs[i] {
-            mujica_midi::SynthEvent::NoteOn(p, v) => { let _ = worker.send(mujica_synth::Cmd::NoteOn(p, v)) }
-            mujica_midi::SynthEvent::NoteOff(p) => { let _ = worker.send(mujica_synth::Cmd::NoteOff(p)) }
-            mujica_midi::SynthEvent::Sustain(d) => { let _ = worker.send(mujica_synth::Cmd::Sustain(d)) }
-            mujica_midi::SynthEvent::AllOff => { let _ = worker.send(mujica_synth::Cmd::AllNotesOff) }
-          }
-          i += 1
-        }
-        pos_secs.set(next)
-      }
-    }
+    s.step_frame(0.016)
   })
 
-  // Computer keyboard piano playing + Space Play/Pause
+  // Global keyboard performance & transport shortcuts with active text-input guard
   let _ = root.on_key(fn(k : view::Key) -> Bool {
+    if ui::key_catching() {
+      return false
+    }
     if mujica_stage::is_space_key(k.code) {
-      toggle_play()
+      s.toggle_play()
       return true
+    }
+    if mujica_stage::is_record_key(k.code) {
+      s.toggle_record()
+      return true
+    }
+    if mujica_stage::is_escape_key(k.code) {
+      s.stop_transport()
+      return true
+    }
+    if mujica_stage::is_sustain_key(k.code) {
+      s.set_live_sustain(!s.live_sustain.untracked())
+      return true
+    }
+    let oct_d = mujica_stage::qwerty_octave_delta(k.code)
+    if oct_d != 0 {
+      let next_oct = mujica_midi::clamp_int(s.key_octave.untracked() + oct_d, 2, 6)
+      s.key_octave.set(next_oct)
+      s.persist_settings()
+      s.status_msg.set("QWERTY Octave -> C\{next_oct}")
+      return true
+    }
+    if mujica_stage::is_delete_key(k.code) {
+      let nid = s.selected_note_id.untracked()
+      if nid >= 0 {
+        let next = mujica_midi::delete_note_by_id(s.project_untracked(), nid)
+        s.selected_note_id.set(-1)
+        s.apply_edit(next, "Deleted note #\{nid}")
+        return true
+      }
     }
     match mujica_stage::qwerty_to_semitone(k.code) {
       Some(semi) => {
-        let base = (key_octave.untracked() + 1) * 12
+        let base = (s.key_octave.untracked() + 1) * 12
         let p = mujica_midi::clamp_int(base + semi, mujica_stage::midi_min, mujica_stage::midi_max)
-        press_live_key(p, 102)
+        s.press_live_key(p, 102)
         true
       }
       None => false
@@ -241,439 +94,161 @@ pub fn build_view(
 
   let _ = root.ground(view::Live::By(fn() { lg::surface().canvas }))
 
-  <ui::Col in={root} fill pad={12.0} gap={10.0}>
+  let _ = <ui::Col in={root} fill pad={12.0} gap={10.0}>
     // Layer 1: Floating Apple Liquid Glass Chrome Bar (zero nested glass)
     <lg::NavBar
       title="Mujica Studio"
       subtitle_by={fn() {
-        let proj = get_project()
-        let tc = mujica_midi::format_timecode(pos_secs.get())
-        let bpm_i = bpm_val.get().round().to_int()
-        "\{proj.title} · \{bpm_i} BPM · \{tc}"
+        let proj = s.project()
+        let tc = mujica_midi::format_timecode(s.pos_secs.get())
+        let bpm_i = s.bpm_val.get().round().to_int()
+        let rec_tag = if s.recording.get() { " · REC" } else { "" }
+        "\{proj.title} · \{bpm_i} BPM · \{tc}\{rec_tag}"
       }}
       height={44.0}
       trailing={fn(tr : view::View) -> Unit {
-        <ui::Row in={tr} align={.Middle} gap={8.0} rigid>
+        let _ = <ui::Row in={tr} align={.Middle} gap={8.0} rigid>
           <lg::Segmented
-            labels={["Perform", "Roll"]}
-            selected={mode_idx}
-            on_select={fn(i : Int) -> Unit { mode_idx.set(i) }}
-            width={142.0}
+            labels={["Perform", "Tracks", "Roll", "Mixer", "Events"]}
+            selected={s.mode_idx}
+            on_select={fn(i : Int) -> Unit { s.mode_idx.set(i) }}
+            width={332.0}
             height={32.0}
           />
           <lg::BarPillGroup height={34.0} label="Transport Controls">
             <lg::Button
-              label_by={fn() { if playing.get() { "Pause" } else { "Play" } }}
+              label_by={fn() { if s.playing.get() { "Pause" } else { "Play" } }}
               flat
               prominent
-              on_press=>{toggle_play()}
+              on_press=>{ s.toggle_play() }
+            />
+            <lg::Button
+              label_by={fn() { if s.recording.get() { "Commit" } else { "Rec" } }}
+              flat
+              ghost
+              active={s.recording}
+              on_press=>{ s.toggle_record() }
             />
             <lg::Button
               label="Stop"
               flat
               ghost
-              on_press=>{stop_play()}
+              on_press=>{ s.stop_transport() }
             />
             <lg::Button
               label="Loop"
               flat
               ghost
-              active={looping}
-              on_press=>{looping.set(!looping.untracked())}
+              active={s.loop_on}
+              on_press=>{ s.loop_on.set(!s.loop_on.untracked()) }
+            />
+            <lg::Button
+              label="Metro"
+              flat
+              ghost
+              active={s.metronome_on}
+              on_press=>{ s.metronome_on.set(!s.metronome_on.untracked()) }
             />
             <lg::Button
               label="Undo"
               flat
               ghost
-              disabled_by={fn() { !undo_avail.get() }}
-              on_press=>{
-                match history.undo(get_project_untracked()) {
-                  Some(prev) => {
-                    set_project(prev)
-                    bpm_val.set(prev.bpm)
-                    split_pitch.set(prev.split_pitch)
-                    sync_history_flags()
-                    status_note.set("Undid last edit")
-                  }
-                  None => ()
-                }
-              }
+              disabled_by={fn() {
+                let _ = s.project_rev.get()
+                !s.history.can_undo()
+              }}
+              on_press=>{ s.undo() }
             />
             <lg::Button
               label="Redo"
               flat
               ghost
-              disabled_by={fn() { !redo_avail.get() }}
-              on_press=>{
-                match history.redo(get_project_untracked()) {
-                  Some(next) => {
-                    set_project(next)
-                    bpm_val.set(next.bpm)
-                    split_pitch.set(next.split_pitch)
-                    sync_history_flags()
-                    status_note.set("Redid edit")
-                  }
-                  None => ()
-                }
-              }
+              disabled_by={fn() {
+                let _ = s.project_rev.get()
+                !s.history.can_redo()
+              }}
+              on_press=>{ s.redo() }
             />
           </lg::BarPillGroup>
-          <lg::BarPillGroup height={34.0} label="Inspector Toggle">
+          <lg::BarPillGroup height={34.0} label="Drawer Toggles">
+            <lg::Button
+              label="Library"
+              flat
+              ghost
+              active={s.library_open}
+              on_press=>{
+                s.library_open.set(!s.library_open.untracked())
+                s.persist_settings()
+              }
+            />
             <lg::Button
               label="Studio FX"
               flat
               ghost
-              active={inspector_open}
-              on_press=>{inspector_open.set(!inspector_open.untracked())}
+              active={s.inspector_open}
+              on_press=>{
+                s.inspector_open.set(!s.inspector_open.untracked())
+                s.persist_settings()
+              }
             />
           </lg::BarPillGroup>
         </ui::Row>
       }}
     />
 
-    // Layer 2: Solid Content Area (GPU Stage / Roll + Solid Inspector Drawer)
-    <ui::Row fill gap={10.0}>
-      // Main GPU Stage & Roll Container
-      <ui::Col fill gap={8.0}>
-        <ui::Box
-          fill
-          clip
-          radius={14.0}
-          bg={0x05070EFFL}
-          border_color={0xFFFFFF1EL}
-          border_width={1.0}
-          ref_view={fn(canvas : view::View) -> Unit {
-            // GPU-batched rectangles for Perform Stage OR Piano Roll Editor
-            let _ = canvas.rects(view::Live::By(fn() {
-              let (cw, ch) = match canvas.laid_size_told() {
-                Some(sz) => sz
-                None => canvas.laid_size()
-              }
-              let proj = get_project()
-              let theme = mujica_midi::theme_from_index(theme_idx.get())
-              let pos = pos_secs.get()
-              if mode_idx.get() == 0 {
-                mujica_stage::build_stage_rects(cw, ch, mujica_stage::StageRenderParams::{
-                  project: proj,
-                  theme: theme,
-                  pos_secs: pos,
-                  bloom: bloom_val.get() / 100.0,
-                  particles_on: particles_on.get(),
-                  live_pitch: live_pitch.get(),
-                  live_age: live_age.get(),
-                  lookahead_secs: 2.8,
-                })
-              } else {
-                mujica_stage::build_roll_rects(cw, ch, mujica_stage::RollRenderParams::{
-                  project: proj,
-                  theme: theme,
-                  pos_secs: pos,
-                  selected_note_id: selected_note_id.get(),
-                })
-              }
-            }))
+    // Layer 2: Solid Content Area ([Library?] + [5-View Stage/DAW + Status Bar] + [Inspector?])
+    <ui::Row
+      fill
+      gap={10.0}
+      ref_view={fn(body : view::View) -> Unit {
+        render_library_drawer(body, s)
 
-            // GPU-batched crisp harp / beat / pitch guidelines
-            let _ = canvas.lines(view::Live::By(fn() {
-              let (cw, ch) = match canvas.laid_size_told() {
-                Some(sz) => sz
-                None => canvas.laid_size()
-              }
-              let proj = get_project()
-              let theme = mujica_midi::theme_from_index(theme_idx.get())
-              let pos = pos_secs.get()
-              if mode_idx.get() == 0 {
-                mujica_stage::build_stage_lines(cw, ch, mujica_stage::StageRenderParams::{
-                  project: proj,
-                  theme: theme,
-                  pos_secs: pos,
-                  bloom: bloom_val.get() / 100.0,
-                  particles_on: particles_on.get(),
-                  live_pitch: live_pitch.get(),
-                  live_age: live_age.get(),
-                  lookahead_secs: 2.8,
-                })
-              } else {
-                mujica_stage::build_roll_lines(cw, ch, mujica_stage::RollRenderParams::{
-                  project: proj,
-                  theme: theme,
-                  pos_secs: pos,
-                  selected_note_id: selected_note_id.get(),
-                })
-              }
-            }))
+        let _ = <ui::Col in={body} fill gap={8.0}>
+          <ui::Col
+            fill
+            ref_view={fn(cp : view::View) -> Unit {
+              render_perform_view(cp, s)
+              render_tracks_view(cp, s)
+              render_roll_view(cp, s)
+              render_mixer_view(cp, s)
+              render_events_view(cp, s)
+            }}
+          />
 
-            // Interactive pointer drag:
-            // - In Perform mode: keyboard click & glissando, or stage scrub above keyboard
-            // - In Roll mode: ruler scrub, note toggle/delete, or click-to-insert note
-            let _ = canvas.on_drag(fn(d : view::Drag) -> Unit {
-              let (cw, ch) = canvas.laid_size()
-              if cw < 10.0 || ch < 10.0 {
-                return
-              }
-              if mode_idx.get() == 0 {
-                let key_h = mujica_stage::stage_keybed_height(ch)
-                let kb_top = ch - key_h
-                match d.kind {
-                  view::DragIs::Down | view::DragIs::Moved => {
-                    if d.y >= kb_top - 4.0 {
-                      match mujica_stage::hit_test_keyboard(d.x, d.y - kb_top, cw, key_h) {
-                        Some(pitch) => press_live_key(pitch, 108)
-                        None => ()
-                      }
-                    } else {
-                      // Scrub playhead horizontally across stage
-                      let dur = mujica_midi::project_duration_secs(get_project_untracked())
-                      let frac = mujica_midi::clamp_f(d.x / cw, 0.0, 1.0)
-                      pos_secs.set(frac * dur)
-                    }
-                  }
-                  view::DragIs::Up | view::DragIs::Off => {
-                    release_live_key()
-                  }
-                }
-              } else {
-                match d.kind {
-                  view::DragIs::Down => {
-                    let proj = get_project_untracked()
-                    let (hit_kind, a, b) = mujica_stage::roll_hit_test(d.x, d.y, cw, ch, proj)
-                    if hit_kind == 0 {
-                      pos_secs.set(mujica_midi::ticks_to_secs(a, proj.ppq, proj.bpm))
-                    } else if hit_kind == 1 {
-                      let next = mujica_midi::delete_note_by_id(proj, a)
-                      selected_note_id.set(-1)
-                      apply_edit(next, "Removed \{mujica_midi::pitch_name(b)} from roll")
-                    } else if hit_kind == 2 {
-                      let tr = if b >= proj.split_pitch { 0 } else { 1 }
-                      let next = mujica_midi::add_note_to_project(proj, b, a, proj.ppq / 2, 96, tr)
-                      let new_id = next.next_note_id - 1
-                      selected_note_id.set(new_id)
-                      let _ = worker.send(mujica_synth::Cmd::NoteOn(b, 96))
-                      apply_edit(next, "Added \{mujica_midi::pitch_name(b)} at tick \{a}")
-                    }
-                  }
-                  view::DragIs::Moved => {
-                    if d.y <= mujica_stage::roll_ruler_h + 12.0 {
-                      let proj = get_project_untracked()
-                      let (hit_kind, a, _) = mujica_stage::roll_hit_test(d.x, 8.0, cw, ch, proj)
-                      if hit_kind == 0 {
-                        pos_secs.set(mujica_midi::ticks_to_secs(a, proj.ppq, proj.bpm))
-                      }
-                    }
-                  }
-                  _ => ()
-                }
-              }
-            })
-          }}
-        />
-
-        // Sleek bottom status strip (solid surface, zero glass)
-        <lg::SurfaceCard radius={12.0} pad={10.0} gap={0.0} label="Status Bar">
-          <ui::Row align={.Middle} gap={10.0} rigid>
-            <lg::Icon kind={.Sparkles} size={14.0} color_by={fn() { lg::surface().accent }} />
-            <ui::Text size={12.0} weight={500} color=>{lg::surface().ink} text={status_note} />
-            <ui::Spacer />
-            <lg::Badge
-              label_by={fn() {
-                let proj = get_project()
-                let sus = mujica_midi::is_sustain_at(
-                  proj,
-                  mujica_midi::secs_to_ticks(pos_secs.get(), proj.ppq, proj.bpm),
-                )
-                if sus { "Damper ON" } else { "Damper" }
-              }}
-              tone={.Accent}
-              dot
-            />
-            <lg::Badge
-              label_by={fn() { "Notes: \{get_project().notes.length()}" }}
-              tone={.Neutral}
-            />
-            <lg::Badge
-              label_by={fn() { "Audio: \{triggered_count.get()}" }}
-              tone={.Neutral}
-            />
-          </ui::Row>
-        </lg::SurfaceCard>
-      </ui::Col>
-
-      // Collapsible Right Inspector Drawer (Solid SurfaceCard — fixed 316px width, zero glass!)
-      <ui::Col
-        width={316.0}
-        rigid
-        shown_by={fn() { inspector_open.get() }}
-      >
-        <lg::SurfaceCard radius={14.0} pad={14.0} gap={12.0} label="Studio Inspector">
-          <ui::Col gap={6.0} rigid>
-            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="REPERTOIRE" />
-            <lg::Segmented
-              labels={["Nocturne", "Moonlight", "Etude"]}
-              selected={demo_idx}
-              on_select={fn(i : Int) -> Unit { load_demo(i) }}
-              flat
-              height={28.0}
-            />
-          </ui::Col>
-
-          <ui::Col gap={6.0} rigid>
-            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="STAGE THEME" />
-            <lg::Segmented
-              labels={["Obsidian", "Concert", "Ember", "Aurora"]}
-              selected={theme_idx}
-              on_select={fn(i : Int) -> Unit {
-                theme_idx.set(i)
-                let pal = mujica_midi::theme_palette(mujica_midi::theme_from_index(i))
-                status_note.set("Stage theme: \{pal.name}")
-              }}
-              flat
-              height={28.0}
-            />
-          </ui::Col>
-
-          <ui::Col gap={4.0} rigid>
-            <ui::Row align={.Middle} rigid>
-              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Tempo" />
+          // Bottom Telemetry & Status Strip (Solid Layer 2 card, zero glass)
+          <lg::SurfaceCard radius={20.0} pad={10.0} gap={0.0} label="Status Bar">
+            <ui::Row align={.Middle} gap={10.0} rigid>
+              <lg::Icon kind={.Sparkles} size={14.0} color_by={fn() { lg::surface().accent }} />
+              <ui::Text size={12.0} weight={500} color=>{lg::surface().ink} text={s.status_msg} />
               <ui::Spacer />
-              <ui::Text
-                size={12.0}
-                weight={600}
-                color=>{lg::surface().accent}
-                text_by={fn() { "\{bpm_val.get().round().to_int()} BPM" }}
+              <lg::Badge
+                label_by={fn() {
+                  let proj = s.project()
+                  let tick = mujica_midi::project_secs_to_tick(proj, s.pos_secs.get())
+                  let sus = s.live_sustain.get() || mujica_midi::is_sustain_at(proj, tick)
+                  if sus { "Damper ON" } else { "Damper" }
+                }}
+                tone={.Accent}
+                dot
+              />
+              <lg::Badge
+                label_by={fn() {
+                  let proj = s.project()
+                  let tick = mujica_midi::project_secs_to_tick(proj, s.pos_secs.get())
+                  mujica_midi::format_bar_beat(proj, tick)
+                }}
+                tone={.Neutral}
+              />
+              <lg::Badge
+                label_by={fn() { "Audio: \{s.audio_count.get()}" }}
+                tone={.Neutral}
               />
             </ui::Row>
-            <lg::Slider
-              value={bpm_val}
-              on_change={fn(v : Double) -> Unit {
-                bpm_val.set(v)
-                set_project(mujica_midi::set_project_bpm(get_project_untracked(), v))
-              }}
-              label="Tempo BPM"
-              min={40.0}
-              max={180.0}
-              step={2.0}
-            />
-          </ui::Col>
+          </lg::SurfaceCard>
+        </ui::Col>
 
-          <ui::Col gap={4.0} rigid>
-            <ui::Row align={.Middle} rigid>
-              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Stage Bloom" />
-              <ui::Spacer />
-              <ui::Text
-                size={12.0}
-                weight={600}
-                color=>{lg::surface().accent}
-                text_by={fn() { "\{bloom_val.get().round().to_int()}%" }}
-              />
-            </ui::Row>
-            <lg::Slider
-              value={bloom_val}
-              on_change={fn(v : Double) -> Unit { bloom_val.set(v) }}
-              label="Stage Bloom"
-              min={0.0}
-              max={150.0}
-              step={5.0}
-            />
-          </ui::Col>
-
-          <ui::Row align={.Middle} rigid>
-            <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Spark Particles" />
-            <ui::Spacer />
-            <lg::Toggle
-              on={particles_on}
-              on_change={fn(v : Bool) -> Unit { particles_on.set(v) }}
-              label="Spark Particles"
-            />
-          </ui::Row>
-
-          <ui::Row align={.Middle} rigid>
-            <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Hand Split" />
-            <ui::Spacer />
-            <lg::Badge
-              label_by={fn() { mujica_midi::pitch_name(split_pitch.get()) }}
-              tone={.Accent}
-            />
-            <lg::Stepper
-              value={split_pitch}
-              on_change={fn(v : Int) -> Unit {
-                split_pitch.set(v)
-                set_project(mujica_midi::set_project_split(get_project_untracked(), v))
-              }}
-              min={48}
-              max={72}
-              step={1}
-              show_value={false}
-              flat
-              label="Hand Split Pitch"
-            />
-          </ui::Row>
-
-          <ui::Col gap={6.0} rigid>
-            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="HAND MIXER" />
-            <ui::Row gap={6.0} rigid>
-              <lg::Button
-                flat
-                label="Right Hand"
-                active_by={fn() { mujica_midi::is_track_audible(get_project(), 0) }}
-                on_press=>{
-                  let next = mujica_midi::toggle_track_mute(get_project_untracked(), 0)
-                  apply_edit(next, "Toggled Right Hand")
-                }
-              />
-              <lg::Button
-                flat
-                label="Left Hand"
-                active_by={fn() { mujica_midi::is_track_audible(get_project(), 1) }}
-                on_press=>{
-                  let next = mujica_midi::toggle_track_mute(get_project_untracked(), 1)
-                  apply_edit(next, "Toggled Left Hand")
-                }
-              />
-            </ui::Row>
-          </ui::Col>
-
-          <ui::Col gap={6.0} rigid>
-            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="EDIT & EXPORT" />
-            <ui::Row gap={6.0} rigid>
-              <lg::Button
-                flat
-                label="-1 Semi"
-                on_press=>{
-                  let next = mujica_midi::transpose_project(get_project_untracked(), -1)
-                  apply_edit(next, "Transposed -1 semitone")
-                }
-              />
-              <lg::Button
-                flat
-                label="+1 Semi"
-                on_press=>{
-                  let next = mujica_midi::transpose_project(get_project_untracked(), 1)
-                  apply_edit(next, "Transposed +1 semitone")
-                }
-              />
-              <lg::Button
-                flat
-                label="Quantize"
-                on_press=>{
-                  let proj = get_project_untracked()
-                  let next = mujica_midi::quantize_project(proj, proj.ppq / 4)
-                  apply_edit(next, "Quantized to 1/16 grid")
-                }
-              />
-            </ui::Row>
-            <lg::Button
-              flat
-              prominent
-              label="Export .mid (SMF)"
-              on_press=>{
-                let bpm_x10 = (bpm_val.untracked() * 10.0).round().to_int()
-                let _ = worker.send(mujica_synth::Cmd::ExportDemoMidi(demo_idx.untracked(), bpm_x10, split_pitch.untracked()))
-              }
-            />
-            <ui::Text size={11.0} color=>{lg::surface().ink_secondary} text={midi_status} />
-          </ui::Col>
-        </lg::SurfaceCard>
-      </ui::Col>
-    </ui::Row>
+        render_inspector_drawer(body, s)
+      }}
+    />
   </ui::Col>
 }

@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="data:,">
-<title>Mujica Studio — Liquid Glass Piano Stage</title>
-<meta name="description" content="Pure Pion + Invar Liquid Glass Concert Piano Stage & Piano Roll Editor">
+<title>Mujica Studio — Liquid Glass Piano Stage & MIDI DAW</title>
+<meta name="description" content="Pure Pion + Invar Liquid Glass Concert Piano Stage, 5-View MIDI DAW, Multi-Track Mixer, SoundFont2 & WebMIDI">
 <link rel="preload" href="./mujica_web.wasm" as="fetch" crossorigin>
 <link rel="preload" href="./inter.woff2" as="fetch" crossorigin>
 <link rel="modulepreload" href="./pion_wasm_rt_web.min.mjs">
@@ -17,25 +17,82 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-be
 #boot{display:grid;place-items:center;font:500 14px system-ui,-apple-system,sans-serif;color:var(--f);letter-spacing:.02em;pointer-events:none;background:radial-gradient(ellipse at 50% 30%,#141A33 0%,#07080F 72%)}
 #c{width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #ime{left:0;top:0;width:2px;height:20px;opacity:0;padding:0;border:0;resize:none;white-space:pre;overflow-wrap:normal;overflow:hidden;font-size:16px;color:#0000;background:0;outline:0;pointer-events:none}
+#toast{position:fixed;bottom:56px;left:50%;transform:translateX(-50%) translateY(10px);opacity:0;pointer-events:none;padding:8px 16px;border-radius:999px;font:500 12px/1.3 system-ui,-apple-system,sans-serif;color:#eef4ff;background:rgba(18,24,42,.82);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 28px rgba(0,0,0,.45);transition:opacity .22s ease,transform .22s ease;z-index:20}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 </head><body>
 <canvas id="c"></canvas>
 <textarea id="ime"></textarea>
-<div id="boot">Loading Mujica Studio (WebGL2 + Web Audio)…</div>
+<div id="boot">Loading Mujica Studio v0.2.0 (WebGL2 + 16-Ch GM/SF2 + WebMIDI)…</div>
+<div id="toast" role="status" aria-live="polite"></div>
 <noscript>Mujica Studio requires JavaScript, WebGL2, and Web Audio.</noscript>
 <script src="./host.js"></script>
 <script type="module">
 import { createPionRuntime as R } from "./pion_wasm_rt_web.min.mjs";
 import { attachHostBridge as B } from "./pion_host_bridge.mjs";
-import { MujicaPianoSynth } from "./mujica_synth.mjs";
-
-const synth = window.__mujicaSynth = new MujicaPianoSynth();
-const unlockAudio = () => synth.ensure();
-window.addEventListener("pointerdown", unlockAudio, { passive: true });
-window.addEventListener("keydown", unlockAudio, { passive: true });
+import { MujicaPianoSynth, MujicaMidiBridge, loadStudioSettings } from "./mujica_synth.mjs";
 
 const D = document, W = WebAssembly, q = new URLSearchParams(location.search);
 const b = D.getElementById("boot");
+const toastEl = D.getElementById("toast");
+let toastTimer = 0;
+function showToast(msg) {
+  if (!toastEl || !msg) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("on"), 3400);
+}
+
+const synth = window.__mujicaSynth = new MujicaPianoSynth();
+synth.onStatus = (msg) => showToast(msg);
+
+const midi = window.__mujicaMidi = new MujicaMidiBridge(
+  synth,
+  null,
+  (info) => {
+    if (info.inputs.length > 0 || info.outputs.length > 0) {
+      showToast(`WebMIDI: ${info.inputs.length} in · ${info.outputs.length} out`);
+    }
+  }
+);
+
+window.__mujicaSavedSettings = loadStudioSettings();
+
+let midiInitStarted = false;
+const unlockAudio = () => {
+  synth.ensure();
+  if (!midiInitStarted) {
+    midiInitStarted = true;
+    midi.init();
+  }
+};
+window.addEventListener("pointerdown", unlockAudio, { passive: true });
+window.addEventListener("keydown", unlockAudio, { passive: true });
+
+// Drag-and-drop SoundFont2 (.sf2) loading right onto the WebGL2 canvas
+window.loadSoundFontFile = async (file) => {
+  const buf = await file.arrayBuffer();
+  const res = synth.loadSoundFont(buf, file.name);
+  showToast(`Loaded SoundFont2: ${res.name} (${res.presets} presets)`);
+  return res;
+};
+window.addEventListener("dragover", (e) => { e.preventDefault(); });
+window.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  if (/\.sf2$/i.test(file.name)) {
+    try {
+      await window.loadSoundFontFile(file);
+    } catch (err) {
+      showToast(`SF2 load failed: ${err?.message || err}`);
+    }
+  } else {
+    showToast(`Drop a .sf2 SoundFont2 bank to swap the Web Audio synth engine`);
+  }
+});
+
 const N = () => performance.now(), ms = t => +(N() - t).toFixed(2);
 const logBridge = (s) => { if (!synth.handleLog(s)) console.log(s); };
 const wasmParam = q.get("wasm");

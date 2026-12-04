@@ -1,0 +1,472 @@
+// Left collapsible Instrument & Repertoire Library drawer
+// and Right collapsible Studio Inspector drawer (Apple Layer 2 solid SurfaceCards).
+
+import "lg"
+import "ui"
+import "view"
+import "mujica_midi"
+import "mujica_synth"
+
+pub fn render_library_drawer(parent : view::View, s : StudioState) -> Unit {
+  let _ = <ui::Col in={parent} width={252.0} rigid shown_by={fn() { s.library_open.get() }}>
+    <lg::SurfaceCard radius={22.0} pad={12.0} gap={10.0} label="Instrument Library">
+      <ui::Row align={.Middle} rigid>
+        <ui::Text size={12.0} weight={700} color=>{lg::surface().ink} text="LIBRARY" />
+        <ui::Spacer />
+        <lg::Badge label="GM 128" tone={.Accent} />
+      </ui::Row>
+
+      <ui::Scroll>
+        <ui::Col gap={12.0} pad={2.0}>
+          // 1. Repertoire & File Open
+          <ui::Col gap={10.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="REPERTOIRE & FILES" />
+            <lg::Button
+              flat
+              label="Nocturne in C"
+              active_by={fn() { s.demo_idx.get() == 0 }}
+              on_press=>{ s.load_demo(0) }
+            />
+            <lg::Button
+              flat
+              label="Moonlight Echo"
+              active_by={fn() { s.demo_idx.get() == 1 }}
+              on_press=>{ s.load_demo(1) }
+            />
+            <lg::Button
+              flat
+              label="Waterfall Etude"
+              active_by={fn() { s.demo_idx.get() == 2 }}
+              on_press=>{ s.load_demo(2) }
+            />
+            <lg::Button
+              flat
+              prominent
+              label="Open .mid / .mujica"
+              on_press=>{ s.open_file_dialog() }
+            />
+          </ui::Col>
+
+          // 2. Active Track & Add Track
+          <ui::Col gap={6.0} rigid>
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="TARGET TRACK" />
+              <ui::Spacer />
+              <ui::Text
+                size={11.0}
+                weight={600}
+                color=>{lg::surface().accent}
+                text_by={fn() {
+                  let proj = s.project()
+                  match mujica_midi::find_track(proj, s.selected_track_id.get()) {
+                    Some(tr) => tr.name
+                    None => "Track 1"
+                  }
+                }}
+              />
+            </ui::Row>
+            <lg::Button
+              flat
+              label="+ Add Track"
+              on_press=>{
+                let proj = s.project_untracked()
+                let next_ch = proj.tracks.length() % 16
+                let ch = if next_ch == 9 { 10 } else { next_ch }
+                let idx = proj.tracks.length() + 1
+                let next = mujica_midi::add_track(proj, "Track \{idx}", ch, 48, None)
+                let new_tid = next.tracks[next.tracks.length() - 1].id
+                s.selected_track_id.set(new_tid)
+                s.apply_edit(next, "Added Track \{idx} (Ch \{ch + 1})")
+                s.sync_programs_to_synth()
+              }
+            />
+          </ui::Col>
+
+          // 3. General MIDI 128-Patch Families
+          <ui::Col gap={12.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="GM SOUND BANK" />
+            <lg::Segmented
+              labels={["Piano", "Organ", "Strings", "Brass"]}
+              selected_by={fn() {
+                let f = s.gm_family_idx.get()
+                if f == 0 { 0 } else if f == 2 { 1 } else if f == 5 { 2 } else if f == 7 { 3 } else { 0 }
+              }}
+              on_select={fn(i : Int) -> Unit {
+                let fam = if i == 0 { 0 } else if i == 1 { 2 } else if i == 2 { 5 } else { 7 }
+                s.gm_family_idx.set(fam)
+              }}
+              flat
+              height={30.0}
+            />
+            <lg::Segmented
+              labels={["Guitar", "Bass", "Lead", "Pad"]}
+              selected_by={fn() {
+                let f = s.gm_family_idx.get()
+                if f == 3 { 0 } else if f == 4 { 1 } else if f == 10 { 2 } else if f == 11 { 3 } else { -1 }
+              }}
+              on_select={fn(i : Int) -> Unit {
+                let fam = if i == 0 { 3 } else if i == 1 { 4 } else if i == 2 { 10 } else { 11 }
+                s.gm_family_idx.set(fam)
+              }}
+              flat
+              height={30.0}
+            />
+            <ui::Col
+              gap={10.0}
+              rigid
+              ref_view={fn(list_p : view::View) -> Unit {
+                list_p.each_of(
+                  fn() {
+                    if !s.library_open.get() { return [] }
+                    let base = s.gm_family_idx.get() * 8
+                    let out : Array[Int] = []
+                    let mut i = 0
+                    while i < 8 {
+                      out.push(base + i)
+                      i += 1
+                    }
+                    out
+                  },
+                  fn(rp, prog) {
+                    let pname = mujica_midi::gm_instrument_name(prog)
+                    let _ = <lg::Button
+                      in={rp}
+                      flat
+                      label={pname}
+                      active_by={fn() {
+                        let proj = s.project()
+                        match mujica_midi::find_track(proj, s.selected_track_id.get()) {
+                          Some(tr) => tr.program == prog
+                          None => false
+                        }
+                      }}
+                      on_press=>{
+                        let proj = s.project_untracked()
+                        let tid = s.selected_track_id.untracked()
+                        let next = mujica_midi::set_track_program(proj, tid, 0, prog)
+                        s.apply_edit(next, "Track \{tid + 1} -> GM #\{prog} \{pname}")
+                        let ch = s.active_channel()
+                        let _ = s.worker.send(mujica_synth::Cmd::ProgramChange(ch, 0, prog))
+                        s.press_live_key(60, 96)
+                        s.release_live_key(60)
+                      }
+                    />
+                  },
+                )
+              }}
+            />
+          </ui::Col>
+
+          // 4. Hardware MIDI & SoundFont2
+          <ui::Col gap={6.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="SOUNDFONT2 & WEBMIDI" />
+            <lg::Button
+              flat
+              label="Scan Hardware MIDI"
+              on_press=>{
+                let _ = s.worker.send(mujica_synth::Cmd::RequestMidiDevices)
+                s.status_msg.set("Requested WebMIDI device scan")
+              }
+            />
+            <ui::Text
+              size={11.0}
+              color=>{lg::surface().ink_secondary}
+              wrap
+              text="Drop any .sf2 SoundFont onto the browser window for sample playback."
+            />
+          </ui::Col>
+        </ui::Col>
+      </ui::Scroll>
+    </lg::SurfaceCard>
+  </ui::Col>
+}
+
+pub fn render_inspector_drawer(parent : view::View, s : StudioState) -> Unit {
+  let _ = <ui::Col in={parent} width={316.0} rigid shown_by={fn() { s.inspector_open.get() }}>
+    <lg::SurfaceCard radius={24.0} pad={14.0} gap={10.0} label="Studio Inspector">
+      <ui::Row align={.Middle} rigid>
+        <ui::Text size={12.0} weight={700} color=>{lg::surface().ink} text="STUDIO FX & EXPORT" />
+        <ui::Spacer />
+        <lg::Badge
+          label_by={fn() {
+            let proj = s.project()
+            "\{proj.tracks.length()} trk · \{proj.notes.length()} n"
+          }}
+          tone={.Neutral}
+        />
+      </ui::Row>
+
+      <ui::Scroll>
+        <ui::Col gap={12.0} pad={2.0}>
+          // 1. Repertoire
+          <ui::Col gap={6.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="REPERTOIRE" />
+            <lg::Segmented
+              labels={["Nocturne", "Moonlight", "Etude"]}
+              selected={s.demo_idx}
+              on_select={fn(i : Int) -> Unit { s.load_demo(i) }}
+              flat
+              height={28.0}
+            />
+          </ui::Col>
+
+          // 2. Stage Theme
+          <ui::Col gap={6.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="STAGE THEME" />
+            <lg::Segmented
+              labels={["Obsidian", "Concert", "Ember", "Aurora"]}
+              selected={s.theme_idx}
+              on_select={fn(i : Int) -> Unit {
+                s.theme_idx.set(i)
+                s.persist_settings()
+                let pal = mujica_midi::theme_palette(mujica_midi::theme_from_index(i))
+                s.status_msg.set("Stage theme: \{pal.name}")
+              }}
+              flat
+              height={28.0}
+            />
+          </ui::Col>
+
+          // 3. Aspect Framing & Color Mode
+          <ui::Col gap={12.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="FRAMING & COLORING" />
+            <ui::Row gap={8.0} align={.Middle} rigid>
+              <lg::Button
+                flat
+                label="16:9"
+                active_by={fn() { s.aspect_idx.get() == 0 }}
+                on_press=>{
+                  s.aspect_idx.set(0)
+                  s.persist_settings()
+                }
+              />
+              <lg::Button
+                flat
+                label="9:16"
+                active_by={fn() { s.aspect_idx.get() == 1 }}
+                on_press=>{
+                  s.aspect_idx.set(1)
+                  s.enforce_aspect.set(true)
+                  s.persist_settings()
+                }
+              />
+              <lg::Button
+                flat
+                label="WYSIWYG"
+                active_by={fn() { s.enforce_aspect.get() }}
+                on_press=>{ s.enforce_aspect.set(!s.enforce_aspect.untracked()) }
+              />
+            </ui::Row>
+            <lg::Segmented
+              labels={["By Hand", "By Track", "Velocity"]}
+              selected={s.color_mode_idx}
+              on_select={fn(i : Int) -> Unit {
+                s.color_mode_idx.set(i)
+                s.persist_settings()
+              }}
+              flat
+              height={30.0}
+            />
+          </ui::Col>
+
+          // 4. Visual FX Sliders
+          <ui::Col gap={12.0} rigid>
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Bloom" />
+              <ui::Spacer />
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().accent} text_by={fn() { "\{s.bloom_pct.get().round().to_int()}%" }} />
+            </ui::Row>
+            <lg::Slider
+              value={s.bloom_pct}
+              on_change={fn(v : Double) -> Unit { s.bloom_pct.set(v) }}
+              on_commit={fn(_v : Double) -> Unit { s.persist_settings() }}
+              label="Stage Bloom"
+              min={0.0}
+              max={150.0}
+              step={5.0}
+            />
+
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Key Glow" />
+              <ui::Spacer />
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().accent} text_by={fn() { "\{s.glow_pct.get().round().to_int()}%" }} />
+            </ui::Row>
+            <lg::Slider
+              value={s.glow_pct}
+              on_change={fn(v : Double) -> Unit { s.glow_pct.set(v) }}
+              on_commit={fn(_v : Double) -> Unit { s.persist_settings() }}
+              label="Key Glow"
+              min={0.0}
+              max={150.0}
+              step={5.0}
+            />
+
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Particles" />
+              <ui::Spacer />
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().accent} text_by={fn() { "\{s.particles_pct.get().round().to_int()}%" }} />
+            </ui::Row>
+            <lg::Slider
+              value={s.particles_pct}
+              on_change={fn(v : Double) -> Unit { s.particles_pct.set(v) }}
+              on_commit={fn(_v : Double) -> Unit { s.persist_settings() }}
+              label="Spark Particles"
+              min={0.0}
+              max={150.0}
+              step={5.0}
+            />
+
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Lookahead" />
+              <ui::Spacer />
+              <ui::Text
+                size={12.0}
+                weight={600}
+                color=>{lg::surface().accent}
+                text_by={fn() {
+                  let d10 = (s.look_ahead_secs.get() * 10.0).round().to_int()
+                  "\{d10 / 10}.\{d10 % 10}s"
+                }}
+              />
+            </ui::Row>
+            <lg::Slider
+              value={s.look_ahead_secs}
+              on_change={fn(v : Double) -> Unit { s.look_ahead_secs.set(v) }}
+              on_commit={fn(_v : Double) -> Unit { s.persist_settings() }}
+              label="Lookahead"
+              min={1.5}
+              max={5.5}
+              step={0.1}
+            />
+
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Sustain Wash" />
+              <ui::Spacer />
+              <lg::Toggle
+                on={s.sustain_wash}
+                on_change={fn(v : Bool) -> Unit { s.sustain_wash.set(v) }}
+                label="Sustain Wash"
+              />
+            </ui::Row>
+          </ui::Col>
+
+          // 5. Tempo, Hand Split & Octave
+          <ui::Col gap={12.0} rigid>
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Tempo" />
+              <ui::Spacer />
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().accent} text_by={fn() { "\{s.bpm_val.get().round().to_int()} BPM" }} />
+            </ui::Row>
+            <lg::Slider
+              value={s.bpm_val}
+              on_change={fn(v : Double) -> Unit {
+                s.bpm_val.set(v)
+                let next = mujica_midi::set_project_bpm(s.project_untracked(), v)
+                s.set_project_live(next)
+              }}
+              label="Tempo BPM"
+              min={40.0}
+              max={200.0}
+              step={1.0}
+            />
+
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="Hand Split" />
+              <ui::Spacer />
+              <lg::Badge label_by={fn() { mujica_midi::pitch_name(s.split_pitch.get()) }} tone={.Accent} />
+              <lg::Stepper
+                value={s.split_pitch}
+                on_change={fn(v : Int) -> Unit {
+                  let next = mujica_midi::set_project_split(s.project_untracked(), v)
+                  s.apply_edit(next, "Hand split -> \{mujica_midi::pitch_name(v)}")
+                }}
+                min={48}
+                max={72}
+                step={1}
+                show_value={false}
+                flat
+                label="Hand Split"
+              />
+            </ui::Row>
+
+            <ui::Row align={.Middle} rigid>
+              <ui::Text size={12.0} weight={600} color=>{lg::surface().ink} text="QWERTY Octave" />
+              <ui::Spacer />
+              <lg::Badge label_by={fn() { "C\{s.key_octave.get()}" }} tone={.Neutral} />
+              <lg::Stepper
+                value={s.key_octave}
+                on_change={fn(v : Int) -> Unit {
+                  s.key_octave.set(v)
+                  s.persist_settings()
+                }}
+                min={2}
+                max={6}
+                step={1}
+                show_value={false}
+                flat
+                label="QWERTY Octave"
+              />
+            </ui::Row>
+          </ui::Col>
+
+          // 6. Score Edits
+          <ui::Col gap={10.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="SCORE EDITS" />
+            <ui::Row gap={6.0} rigid>
+              <lg::Button
+                flat
+                label="-1 Semi"
+                on_press=>{
+                  let next = mujica_midi::transpose_project(s.project_untracked(), -1)
+                  s.apply_edit(next, "Transposed -1 semitone")
+                }
+              />
+              <lg::Button
+                flat
+                label="+1 Semi"
+                on_press=>{
+                  let next = mujica_midi::transpose_project(s.project_untracked(), 1)
+                  s.apply_edit(next, "Transposed +1 semitone")
+                }
+              />
+              <lg::Button
+                flat
+                label="Quantize"
+                on_press=>{
+                  let proj = s.project_untracked()
+                  let next = mujica_midi::quantize_project(proj, proj.ppq / 4)
+                  s.apply_edit(next, "Quantized to 1/16 grid")
+                }
+              />
+            </ui::Row>
+          </ui::Col>
+
+          // 7. Export
+          <ui::Col gap={6.0} rigid>
+            <ui::Text size={11.0} weight={600} color=>{lg::surface().ink_secondary} text="EXPORT & SAVE" />
+            <ui::Row gap={6.0} rigid>
+              <lg::Button
+                flat
+                prominent
+                label="Export .mid"
+                on_press=>{ s.export_mid() }
+              />
+              <lg::Button
+                flat
+                prominent
+                label="Export .wav"
+                on_press=>{ s.export_wav() }
+              />
+              <lg::Button
+                flat
+                label=".mujica"
+                on_press=>{ s.export_mujica_json() }
+              />
+            </ui::Row>
+            <ui::Text size={11.0} color=>{lg::surface().ink_secondary} wrap text={s.midi_status} />
+          </ui::Col>
+        </ui::Col>
+      </ui::Scroll>
+    </lg::SurfaceCard>
+  </ui::Col>
+}

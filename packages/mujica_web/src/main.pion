@@ -27,7 +27,10 @@ fn parse_theme_env() -> mujica_midi::StageTheme {
 
 fn parse_mode_env() -> mujica_midi::StudioMode {
   let m = ui::env("mode")
-  if m == "roll" || m == "editor" { mujica_midi::StudioMode::Roll }
+  if m == "tracks" || m == "arrange" { mujica_midi::StudioMode::Tracks }
+  else if m == "roll" || m == "editor" { mujica_midi::StudioMode::Roll }
+  else if m == "mixer" { mujica_midi::StudioMode::Mixer }
+  else if m == "events" { mujica_midi::StudioMode::Events }
   else { mujica_midi::StudioMode::Perform }
 }
 
@@ -41,6 +44,7 @@ fn main() -> Unit {
     initial_mode: parse_mode_env(),
     initial_pos_secs: 0.0,
     initial_inspector_open: ui::env("inspector") != "0",
+    initial_library_open: ui::env("lib") == "1",
     initial_playing: false,
   }
   ui::run(

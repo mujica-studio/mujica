@@ -46,22 +46,22 @@ subdir = "packages/lg"
 [[package]]
 name = "mujica_midi"
 git = "https://github.com/mujica-studio/midi.git"
-ref = "tag:v0.1.0"
-rev = "ae1c9c3e76f2c3f2baa0294f6973c4143c9a33d1"
+ref = "tag:v0.2.0"
+rev = "07c76498077a368cc6884647e4c7d710d419680e"
 subdir = ""
 
 [[package]]
 name = "mujica_stage"
 git = "https://github.com/mujica-studio/stage.git"
-ref = "tag:v0.1.0"
-rev = "c251f09ebe16345b12023bf6d640447f0446b71a"
+ref = "tag:v0.2.0"
+rev = "71b0c31b2d510ed1628452d206101787ea73b667"
 subdir = ""
 
 [[package]]
 name = "mujica_synth"
 git = "https://github.com/mujica-studio/synth.git"
-ref = "tag:v0.1.0"
-rev = "3aa0103e5ca3fa9ecbbce8fd9d23c67d7117c453"
+ref = "tag:v0.2.0"
+rev = "c5a4166add5a07aea59d8614bc23c8259c4fb6ef"
 subdir = ""
 
 [[package]]
