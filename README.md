@@ -1,38 +1,48 @@
 # Mujica Studio
 
-A pure **Pion** + **[Invar](https://github.com/AFK-surf/invar)** GPU-accelerated piano performance stage, 5-view MIDI DAW, multi-track mixer, and SoundFont2/WebMIDI studio — zero DOM widgets, Apple Two-Layer Liquid Glass UI, compiling to both native desktop binaries and WebGL2 + WebAssembly.
+A high-density **Pion** + **[Invar](https://github.com/AFK-surf/invar)** Slate Dark Digital Audio Workstation (DAW) shell paired with the out-of-process **Rust** audio, SoundFont2, hardware MIDI, and VST3/VST2 plugin engine (**[`mujica-studio/engine`](https://github.com/mujica-studio/engine)**) — plus a zero-install WebGL2 + WebAssembly browser preview backed by 16-channel GM / SoundFont2 / WebMIDI.
 
-## Modular Architecture (`mujica-studio` v0.2.0)
+![Mujica Studio — Tracks + Docked Piano Roll](shots/01-daw-tracks-roll.png)
 
-`mujica-studio/mujica` is the flagship studio app composing three reusable open-source libraries via pinned Pion Git dependencies (`v0.2.0`):
+## Hybrid DAW Architecture (`mujica-studio` v0.3.0)
 
-| Repository | Package | Responsibility |
+`mujica-studio/mujica` composes four open-source repositories — combining a crisp, zero-DOM, flat Slate Dark GPU UI in Pion with a battle-tested native Rust real-time audio & VST plugin daemon (`mujica-engine` + `surf-vst-host`):
+
+| Repository | Release | Role |
 | --- | --- | --- |
-| **[mujica-studio/midi](https://github.com/mujica-studio/midi)** | `mujica_midi` | Zero-dependency pure Pion multi-track MIDI/DAW engine: SMF Type 0/1 codec, `.mujica` project JSON, multi-track & region arrangement, tempo map, 128-voice GM bank, CC 64 sustain, loop/metronome/live recording, immutable undo/redo, and stereo 16-bit WAV renderer. |
-| **[mujica-studio/stage](https://github.com/mujica-studio/stage)** | `mujica_stage` | Invar GPU cinema visual suite: 88-key Perform Stage (16:9 / 9:16 / WYSIWYG framing, By Hand / By Track / Velocity coloring, live QWERTY/MIDI trails, bloom, sparks, sustain wash), Tracks Arrangement timeline + tempo curve + region overview, and Piano Roll + velocity & CC 64 sustain lanes. |
-| **[mujica-studio/synth](https://github.com/mujica-studio/synth)** | `mujica_synth` | Cross-platform audio worker (`Cmd`/`Ev`, 16-channel GM + metronome + SMF/WAV export + settings persistence) and zero-dependency browser engine (`web/mujica_synth.mjs`: 16-channel GM synth, SoundFont2 `.sf2` RIFF parser & sampler, WebMIDI hardware I/O bridge). |
-| **[mujica-studio/mujica](https://github.com/mujica-studio/mujica)** | `mujica_ui`, `mujica_app`, `mujica_web`, `mujica_shots` | Apple Two-Layer Liquid Glass 5-view studio shell (`Perform`, `Tracks`, `Roll`, `Mixer`, `Events` + collapsible `Library` & `Studio FX` drawers), native desktop entry, WebGL2 + Web Audio web entry, and headless 2x Retina GPU screenshot renderer. |
+| **[mujica-studio/engine](https://github.com/mujica-studio/engine)** | `v0.3.0` | Headless Rust DAW engine daemon (`mujica-engine` + out-of-process `surf-vst-host`): WASAPI/CoreAudio/ALSA audio with device hot-plug recovery, `rustysynth` SoundFont2 (`A320U.sf2` + custom `.sf2`), WinMM/CoreMIDI/ALSA hardware MIDI, VST3/VST2 hosting (Kontakt 8 / Pianoteq 8 editor & state), and 24-bit WAV stem bounce over line-delimited JSON stdio IPC. |
+| **[mujica-studio/midi](https://github.com/mujica-studio/midi)** | `v0.2.0` | Zero-dependency pure Pion MIDI/DAW core: SMF Type 0/1 codec, `.mujica` project JSON, multi-track & region arrangement, tempo map, 128-voice GM bank, CC 64 sustain, loop/metronome/live recording, immutable undo/redo, and stereo WAV renderer. |
+| **[mujica-studio/synth](https://github.com/mujica-studio/synth)** | `v0.3.0` | Strongly-typed `mujica-engine` JSON IPC codec (`Cmd`/`Ev` for audio device status, 20Hz stereo meters, VST3/VST2/SF2 scanning & loading, plugin editors, 24-bit WAV bounce) plus browser fallback ES module (`web/mujica_synth.mjs`: 16-ch GM, `.sf2` sampler, WebMIDI). |
+| **[mujica-studio/stage](https://github.com/mujica-studio/stage)** | `v0.3.0` | Invar Slate Dark GPU DAW renderers: Tracks Arrangement timeline with miniature note pitch silhouettes, Piano Roll with 88-key mini keyboard & velocity lollipops, sculpted vertical channel-strip faders & segmented stereo meters, and 88-key Perform Stage. |
+| **[mujica-studio/mujica](https://github.com/mujica-studio/mujica)** | `v0.3.0` | Flagship Logic Pro–style DAW shell (`mujica_ui`), native desktop bridge spawning `mujica-engine` via `std/proc` (`mujica_app`), WebGL2/WASM entry (`mujica_web`), and 4-view 2× Retina GPU screenshot harness (`mujica_shots`). |
+
+## Screenshots (2× Retina GPU)
+
+| Library (VST3/SF2) + Docked Mixer | Tracks + Docked Event List | Perform Stage inside DAW |
+| --- | --- | --- |
+| ![](shots/02-daw-vst-mixer.png) | ![](shots/03-daw-events.png) | ![](shots/04-daw-perform.png) |
 
 ## Quick Start
 
 ```bash
-# Run Apple Two-Layer UI audit across all 5 views + integration tests + static Glass::liquid check
+# Run Slate Dark DAW UI tests, Invar signal fan-out audit, and native/web type checks
 bash scripts/test.sh
 
-# Build WebGL2 + WASM bundle and launch local preview on http://127.0.0.1:4180
+# Build native desktop DAW binary (bridges to `mujica-engine` on PATH or $MUJICA_ENGINE_BIN)
+bash scripts/build-app.sh
+MUJICA_ENGINE_BIN=/path/to/mujica-engine ./out/mujica_app
+
+# Build WebGL2 + WASM preview bundle and launch local server on http://127.0.0.1:4180
 bash scripts/build-web.sh
 node web/serve.mjs
 
-# Build native desktop binary (out/mujica_app)
-bash scripts/build-app.sh
-
-# Render 5 headless 2x Retina GPU screenshots (shots/*.png)
+# Render 4 headless 2× Retina GPU screenshots (shots/01..04-*.png)
 bash scripts/render-shots.sh
 ```
 
-## Studio Views & Controls (Web & Desktop)
+## DAW Layout & Keyboard Shortcuts
 
-- **5 Workspace Modes**: `Perform` (SeeMusic-style 88-key GPU stage), `Tracks` (multi-track arrangement, regions, tempo map), `Roll` (Piano Roll with note add/delete/extend, velocity stems, CC 64 sustain lane), `Mixer` (per-track Gain/Mute/Solo/Hand console strips + Master Out), and `Events` (structured Tempo / CC 64 / Note event list).
-- **Library & SoundFont2 / WebMIDI**: Toggle `Library` to open `.mid` / `.mujica` files, assign any of the 128 GM instruments per track, scan hardware WebMIDI I/O, or drag-and-drop a `.sf2` SoundFont2 bank directly onto the web canvas.
-- **Transport & Live Keyboard**: `Space` Play/Pause, `R` Record/Commit live take, `Esc` two-step Stop (pause -> rewind to start), `V` hold Sustain pedal, `A`–`L` + `W`/`E`/`T`/`Y`/`U`/`O`/`P` live piano keys, `Z`/`X` octave shift, `Loop` & `Metro` toggles, `Undo`/`Redo`.
-- **Studio FX & Export Drawer**: Switch repertoire & stage themes (`Obsidian`, `Concert`, `Ember`, `Aurora`), stage framing (`16:9`, `9:16`, `WYSIWYG`) & note coloring (`By Hand`, `By Track`, `Velocity`), tune Bloom / Key Glow / Particles / Lookahead / Sustain Wash / Tempo / Hand Split, edit score (Transpose / Quantize / Humanize), and export `.mid`, `.mujica`, or `.wav`.
+- **Top Control Bar (46px) & Toolbar (30px)**: `Lib (Y)` / `Insp (I)` / `Edit (E)` pane toggles, transport (`Rewind`, `Stop`, `Play`, `Rec`, `Cycle`), sunken LCD (`Bar·Beat·Div·Tick`, `Time`, `Tempo`, `Signature`), Count-In (`1234`), Metronome, master meter, `BPM-`/`BPM+`, `Keys`, `Panic`, Demo projects, `Quantize`, `Split at Playhead`, `New Track`, `Undo`/`Redo`, and `Export MIDI` / `Bounce WAV`.
+- **Left Library (`Y`) & Inspector (`I`)**: Scan and load VST3/VST2 instruments (`Kontakt 8`, `Pianoteq 8` + `Open Editor`), SoundFont2 (`.sf2`) banks, or 128 GM patches; Region & Track parameters above dual vertical channel strips (**Selected Track** + **Stereo Out**) with miniature EQ curves, sculpted faders, and live segmented stereo meters.
+- **Main Workspace + Docked Bottom Editor (`E`)**: Switch between **Tracks** (multi-track headers + bar-aligned MIDI region silhouettes) and **Perform** (88-key falling-notes stage) in the top pane while working simultaneously in the docked bottom **Piano Roll** (Time Quantize + Selected Note velocity/delete + 88-key ruler + velocity lollipops), **Mixer**, or **Event List**.
+- **Shortcuts**: `Space` Play/Pause · `Esc` Stop/Rewind · `R` Record · `Y` Library · `I` Inspector · `E` Editor · `1`/`2`/`3` Mixer/Piano Roll/Event List · `P` Tracks/Perform · `V` Sustain · `A..L` Live Piano · `Z`/`X` Octave.

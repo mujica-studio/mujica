@@ -3,27 +3,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="data:,">
-<title>Mujica Studio — Liquid Glass Piano Stage & MIDI DAW</title>
-<meta name="description" content="Pure Pion + Invar Liquid Glass Concert Piano Stage, 5-View MIDI DAW, Multi-Track Mixer, SoundFont2 & WebMIDI">
+<title>Mujica Studio — High-Density MIDI DAW & Concert Stage</title>
+<meta name="description" content="Pion + Invar Slate Dark DAW shell paired with Rust native audio, SoundFont2, and out-of-process VST3/VST2 engine (with WebGL2 + Web Audio/SF2/WebMIDI preview)">
 <link rel="preload" href="./mujica_web.wasm" as="fetch" crossorigin>
 <link rel="preload" href="./inter.woff2" as="fetch" crossorigin>
 <link rel="modulepreload" href="./pion_wasm_rt_web.min.mjs">
 <link rel="modulepreload" href="./mujica_synth.mjs">
 <style>
-:root{--b:#07080F;--f:#fff9}
+:root{--b:#121417;--f:#E4E7EC}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
 #c,#boot,#ime{position:fixed}
 #c,#boot{inset:0}
-#boot{display:grid;place-items:center;font:500 14px system-ui,-apple-system,sans-serif;color:var(--f);letter-spacing:.02em;pointer-events:none;background:radial-gradient(ellipse at 50% 30%,#141A33 0%,#07080F 72%)}
+#boot{display:grid;place-items:center;font:500 13px system-ui,-apple-system,sans-serif;color:var(--f);letter-spacing:.01em;pointer-events:none;background:#121417}
 #c{width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #ime{left:0;top:0;width:2px;height:20px;opacity:0;padding:0;border:0;resize:none;white-space:pre;overflow-wrap:normal;overflow:hidden;font-size:16px;color:#0000;background:0;outline:0;pointer-events:none}
-#toast{position:fixed;bottom:56px;left:50%;transform:translateX(-50%) translateY(10px);opacity:0;pointer-events:none;padding:8px 16px;border-radius:999px;font:500 12px/1.3 system-ui,-apple-system,sans-serif;color:#eef4ff;background:rgba(18,24,42,.82);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 28px rgba(0,0,0,.45);transition:opacity .22s ease,transform .22s ease;z-index:20}
+#toast{position:fixed;bottom:36px;left:50%;transform:translateX(-50%) translateY(8px);opacity:0;pointer-events:none;padding:6px 14px;border-radius:3px;font:500 11.5px/1.3 system-ui,-apple-system,sans-serif;color:#E4E7EC;background:#22262D;border:1px solid #3A404B;box-shadow:0 6px 20px rgba(0,0,0,.5);transition:opacity .18s ease,transform .18s ease;z-index:20}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 </head><body>
 <canvas id="c"></canvas>
 <textarea id="ime"></textarea>
-<div id="boot">Loading Mujica Studio v0.2.0 (WebGL2 + 16-Ch GM/SF2 + WebMIDI)…</div>
+<div id="boot">Loading Mujica Studio v0.3.0 (Slate Dark DAW · WebGL2 + Web Audio/SF2/WebMIDI)…</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>Mujica Studio requires JavaScript, WebGL2, and Web Audio.</noscript>
 <script src="./host.js"></script>

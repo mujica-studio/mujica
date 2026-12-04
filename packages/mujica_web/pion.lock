@@ -23,18 +23,11 @@ rev = "88db86685deae9fb81b4c89b091ff6f3623401fd"
 subdir = "packages/hostapi"
 
 [[package]]
-name = "kit"
-git = "https://github.com/AFK-surf/invar.git"
-ref = "rev:88db86685deae9fb81b4c89b091ff6f3623401fd"
-rev = "88db86685deae9fb81b4c89b091ff6f3623401fd"
-subdir = "packages/kit"
-
-[[package]]
-name = "lg"
-git = "https://github.com/AFK-surf/invar.git"
-ref = "rev:88db86685deae9fb81b4c89b091ff6f3623401fd"
-rev = "88db86685deae9fb81b4c89b091ff6f3623401fd"
-subdir = "packages/lg"
+name = "json"
+git = "https://github.com/AFK-surf/pion.git"
+ref = "rev:8831d5dd9b127f54a093269c18d185ae8d88ff4c"
+rev = "8831d5dd9b127f54a093269c18d185ae8d88ff4c"
+subdir = "std/json"
 
 [[package]]
 name = "mujica_midi"
@@ -46,15 +39,15 @@ subdir = ""
 [[package]]
 name = "mujica_stage"
 git = "https://github.com/mujica-studio/stage.git"
-ref = "tag:v0.2.0"
-rev = "71b0c31b2d510ed1628452d206101787ea73b667"
+ref = "tag:v0.3.0"
+rev = "4156fdc4a94c08107b1db59ba8e789bfd9e86b05"
 subdir = ""
 
 [[package]]
 name = "mujica_synth"
 git = "https://github.com/mujica-studio/synth.git"
-ref = "tag:v0.2.0"
-rev = "c5a4166add5a07aea59d8614bc23c8259c4fb6ef"
+ref = "tag:v0.3.0"
+rev = "e7fae17fc26ca0b0ce31e2303f93524bf18e0ff0"
 subdir = ""
 
 [[package]]

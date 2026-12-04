@@ -1,7 +1,10 @@
-// Reactive studio state, multi-key live performance trails, live MIDI recording,
-// two-step Stop transport (M24), Undo/Redo history, file open/save, and settings sync.
+// Reactive DAW state for Mujica Studio v0.3.0:
+// - Logic Pro–style workspace toggles (Library Y, Inspector I, Docked Editor E, Tracks <-> Perform)
+// - Multi-track MIDI project model, Regions, Tempo Map, Undo/Redo, Live Recorder
+// - Native Rust `mujica-engine` live state (WASAPI/CoreAudio device, 20Hz peak meters, VST3/VST2
+//   plugins including Kontakt 8, SoundFont2 `.sf2` library, hardware MIDI ports, 24-bit WAV bounce)
+// - Seamless fallback to Web Audio / SF2 / WebMIDI in browser preview (`mujica_web`).
 
-import "hostapi"
 import "signals"
 import "ui"
 import "mujica_midi"
@@ -11,603 +14,766 @@ import "mujica_synth"
 pub struct StudioConfig {
   pub initial_demo : Int
   pub initial_theme : mujica_midi::StageTheme
-  pub initial_mode : mujica_midi::StudioMode
+  pub initial_main_view : Int      // 0 = Tracks, 1 = Perform
+  pub initial_editor_tab : Int     // 0 = Mixer, 1 = Piano Roll, 2 = Event List, 3 = Step Seq, 4 = Score
   pub initial_pos_secs : Double
   pub initial_inspector_open : Bool
   pub initial_library_open : Bool
+  pub initial_editor_open : Bool
   pub initial_playing : Bool
+  pub demo_vst_slot0 : String      // optional demo badge (e.g. "Kontakt 8") for headless screenshots
 }
 
 pub fn default_config() -> StudioConfig {
   StudioConfig::{
     initial_demo: 0,
     initial_theme: mujica_midi::StageTheme::Obsidian,
-    initial_mode: mujica_midi::StudioMode::Perform,
+    initial_main_view: 0,
+    initial_editor_tab: 1,
     initial_pos_secs: 0.0,
     initial_inspector_open: true,
     initial_library_open: false,
+    initial_editor_open: true,
     initial_playing: false,
+    demo_vst_slot0: "",
   }
 }
 
-pub fn studio_mode_index(mode : mujica_midi::StudioMode) -> Int {
-  match mode {
-    mujica_midi::StudioMode::Perform => 0
-    mujica_midi::StudioMode::Tracks => 1
-    mujica_midi::StudioMode::Roll => 2
-    mujica_midi::StudioMode::Mixer => 3
-    mujica_midi::StudioMode::Events => 4
-  }
-}
-
-pub struct StudioState {
-  pub worker : ui::Worker[mujica_synth::Cmd, mujica_synth::Ev]
+pub struct DawState {
+  pub mut project_val : mujica_midi::Project
+  pub proj_ver : signals::Signal[Int]
+  pub track_slot_ver : Array[signals::Signal[Int]]
+  pub event_row_ver : Array[signals::Signal[Int]]
   pub history : mujica_midi::EditorHistory
   pub recorder : mujica_midi::Recorder
-  pub mut project_val : mujica_midi::Project
-  pub project_rev : signals::Signal[Int]
+  pub undo_label : signals::Signal[String]
+
   pub demo_idx : signals::Signal[Int]
-  pub theme_idx : signals::Signal[Int]
-  pub mode_idx : signals::Signal[Int] // 0=Perform, 1=Tracks, 2=Roll, 3=Mixer, 4=Events
-  pub aspect_idx : signals::Signal[Int] // 0=16:9, 1=9:16
-  pub enforce_aspect : signals::Signal[Bool]
-  pub color_mode_idx : signals::Signal[Int] // 0=Hand, 1=Track, 2=Velocity
-  pub bloom_pct : signals::Signal[Double] // 0..150
-  pub glow_pct : signals::Signal[Double] // 0..150
-  pub particles_pct : signals::Signal[Double] // 0..150
-  pub look_ahead_secs : signals::Signal[Double] // 1.5..5.5
-  pub sustain_wash : signals::Signal[Bool]
-  pub master_vol_pct : signals::Signal[Double] // 0..150
   pub playing : signals::Signal[Bool]
   pub recording : signals::Signal[Bool]
-  pub loop_on : signals::Signal[Bool]
+  pub loop_enabled : signals::Signal[Bool]
   pub metronome_on : signals::Signal[Bool]
+  pub count_in_on : signals::Signal[Bool]
   pub pos_secs : signals::Signal[Double]
   pub bpm_val : signals::Signal[Double]
   pub split_pitch : signals::Signal[Int]
-  pub key_octave : signals::Signal[Int] // 2..6 (default 4 = C4)
-  pub live_sustain : signals::Signal[Bool]
-  pub inspector_open : signals::Signal[Bool]
+
+  // Layout panels (Logic Pro DAW structure)
   pub library_open : signals::Signal[Bool]
-  pub gm_family_idx : signals::Signal[Int]
+  pub inspector_open : signals::Signal[Bool]
+  pub editor_open : signals::Signal[Bool]
+  pub editor_height : signals::Signal[Double]
+  pub main_view : signals::Signal[Int]       // 0 = Tracks, 1 = Perform
+  pub editor_tab : signals::Signal[Int]      // 0 = Mixer, 1 = Piano Roll, 2 = Event List
+  pub library_tab : signals::Signal[Int]     // 0 = VST Plugins, 1 = SoundFonts, 2 = GM 128
+  pub show_tempo_track : signals::Signal[Bool]
+  pub typing_keys_open : signals::Signal[Bool]
+
+  // Editing tools & selection
+  pub tool_mode : signals::Signal[Int]       // 0 = Pointer, 1 = Pencil, 2 = Scissors
   pub selected_track_id : signals::Signal[Int]
   pub selected_region_id : signals::Signal[Int]
   pub selected_note_id : signals::Signal[Int]
-  pub roll_zoom_x : signals::Signal[Double]
-  pub roll_scroll_beats : signals::Signal[Double]
-  pub roll_grid_div : signals::Signal[Int] // 1=1/4, 2=1/8, 4=1/16
-  pub roll_filter_track : signals::Signal[Bool]
-  pub events_filter : signals::Signal[Int] // 0=All, 1=Notes, 2=CC64, 3=Tempo
-  pub status_msg : signals::Signal[String]
-  pub midi_status : signals::Signal[String]
-  pub audio_count : signals::Signal[Int]
-  pub active_live_count : signals::Signal[Int]
+  pub zoom_x : signals::Signal[Double]
+  pub scroll_beats : signals::Signal[Double]
+  pub grid_div : signals::Signal[Int]        // 1=1/4, 2=1/8, 4=1/16
+  pub roll_color_mode : signals::Signal[Int] // 0 = Velocity (Logic gradient), 1 = Track
+  pub transpose_semis : signals::Signal[Int]
+
+  // Perform stage visual settings
+  pub theme_idx : signals::Signal[Int]
+  pub aspect_idx : signals::Signal[Int]
+  pub bloom_level : signals::Signal[Double]
+  pub glow_level : signals::Signal[Double]
+  pub particles_level : signals::Signal[Double]
+  pub show_sustain_wash : signals::Signal[Bool]
+
+  // Audio & Master Mixer
+  pub master_vol : signals::Signal[Int]
+  pub key_octave : signals::Signal[Int]
+  pub live_sustain : signals::Signal[Bool]
   pub live_notes : Array[mujica_midi::LiveNote]
+  pub live_ver : signals::Signal[Int]
   pub mut next_live_id : Int
-  pub mut stage_clock_secs : Double
-  pub mut punch_in_secs : Double
-  pub mut last_metro_beat : Int
-  pub mut last_gliss_pitch : Int
+  pub mut last_beat_idx : Int
+  pub mut frame_clock : Double
   pub mut dragging_keybed : Bool
-  pub mut dragging_roll_resize : Bool
-  pub mut active_pick : Option[hostapi::Pick]
+  pub mut last_gliss_pitch : Int
+
+  // Native Rust `mujica-engine` live state
+  pub engine_native : signals::Signal[Bool]
+  pub engine_output : signals::Signal[String]
+  pub engine_sample_rate : signals::Signal[Int]
+  pub engine_midi_port : signals::Signal[String]
+  pub engine_active_plugins : signals::Signal[Int]
+  pub master_peak : signals::Signal[Double]
+  pub slot_peaks : Array[Double]
+  pub meter_ver : signals::Signal[Int]
+  pub mut plugins_list : Array[mujica_synth::EnginePluginInfo]
+  pub mut soundfonts_list : Array[mujica_synth::EngineSoundFontInfo]
+  pub track_inst_names : Array[String]
+  pub track_inst_is_vst : Array[Bool]
+  pub library_ver : signals::Signal[Int]
+  pub audio_count : signals::Signal[Int]
+  pub status_msg : signals::Signal[String]
+  pub worker : ui::Worker[mujica_synth::Cmd, mujica_synth::Ev]
 }
 
-pub fn StudioState::new(
+pub fn DawState::new(
   config : StudioConfig,
   worker : ui::Worker[mujica_synth::Cmd, mujica_synth::Ev],
-) -> StudioState {
-  let base_proj = mujica_midi::demo_by_index(config.initial_demo)
-  let initial_track = if base_proj.tracks.length() > 0 { base_proj.tracks[0].id } else { 0 }
-  let initial_reg = if base_proj.regions.length() > 0 { base_proj.regions[0].id } else { -1 }
-  let state = StudioState::{
-    worker: worker,
+) -> DawState {
+  let demo = mujica_midi::demo_by_index(config.initial_demo)
+  let init_reg = if demo.regions.length() > 0 { demo.regions[0].id } else { -1 }
+  let init_note = if demo.notes.length() > 0 { demo.notes[0].id } else { -1 }
+  let init_inst_names : Array[String] = []
+  let init_inst_vst : Array[Bool] = []
+  let mut ti = 0
+  while ti < demo.tracks.length() {
+    if ti == 0 && config.demo_vst_slot0 != "" {
+      init_inst_names.push(config.demo_vst_slot0)
+      init_inst_vst.push(true)
+    } else {
+      init_inst_names.push(mujica_midi::gm_program_name(demo.tracks[ti].channel, demo.tracks[ti].program))
+      init_inst_vst.push(false)
+    }
+    ti += 1
+  }
+  let init_peaks : Array[Double] = []
+  let mut pi = 0
+  while pi < 16 {
+    init_peaks.push(if pi == 0 && config.initial_pos_secs > 0.1 { 0.44 } else if pi == 1 && config.initial_pos_secs > 0.1 { 0.31 } else { 0.0 })
+    pi += 1
+  }
+  let init_plugins : Array[mujica_synth::EnginePluginInfo] = [
+    mujica_synth::EnginePluginInfo::{ name: "Kontakt 8", path: "C:/Program Files/Common Files/VST3/Kontakt 8.vst3", format: "vst3" },
+    mujica_synth::EnginePluginInfo::{ name: "Pianoteq 8", path: "C:/Program Files/Common Files/VST3/Pianoteq 8.vst3", format: "vst3" },
+  ]
+  let init_sfs : Array[mujica_synth::EngineSoundFontInfo] = [
+    mujica_synth::EngineSoundFontInfo::{ name: "A320U (General MIDI)", path: "A320U.sf2" },
+    mujica_synth::EngineSoundFontInfo::{ name: "Built-in Acoustic Piano", path: "" },
+  ]
+  let init_track_slot_ver : Array[signals::Signal[Int]] = []
+  let mut tsi = 0
+  while tsi < 6 {
+    init_track_slot_ver.push(signals::signal(0))
+    tsi += 1
+  }
+  let init_event_row_ver : Array[signals::Signal[Int]] = []
+  let mut eri = 0
+  while eri < 24 {
+    init_event_row_ver.push(signals::signal(0))
+    eri += 1
+  }
+  let dur_s = (mujica_midi::project_duration_secs(demo) * 10.0).round() / 10.0
+  let s = DawState::{
+    project_val: demo,
+    proj_ver: signals::signal(0),
+    track_slot_ver: init_track_slot_ver,
+    event_row_ver: init_event_row_ver,
     history: mujica_midi::EditorHistory::new(max_depth=64),
     recorder: mujica_midi::Recorder::new(),
-    project_val: base_proj,
-    project_rev: signals::signal(0),
+    undo_label: signals::signal(""),
     demo_idx: signals::signal(config.initial_demo),
-    theme_idx: signals::signal(mujica_midi::theme_index(config.initial_theme)),
-    mode_idx: signals::signal(studio_mode_index(config.initial_mode)),
-    aspect_idx: signals::signal(0),
-    enforce_aspect: signals::signal(false),
-    color_mode_idx: signals::signal(0),
-    bloom_pct: signals::signal(85.0),
-    glow_pct: signals::signal(100.0),
-    particles_pct: signals::signal(100.0),
-    look_ahead_secs: signals::signal(3.0),
-    sustain_wash: signals::signal(true),
-    master_vol_pct: signals::signal(85.0),
     playing: signals::signal(config.initial_playing),
     recording: signals::signal(false),
-    loop_on: signals::signal(true),
+    loop_enabled: signals::signal(false),
     metronome_on: signals::signal(false),
+    count_in_on: signals::signal(false),
     pos_secs: signals::signal(config.initial_pos_secs),
-    bpm_val: signals::signal(base_proj.bpm),
-    split_pitch: signals::signal(base_proj.split_pitch),
+    bpm_val: signals::signal(demo.bpm),
+    split_pitch: signals::signal(demo.split_pitch),
+    library_open: signals::signal(config.initial_library_open),
+    inspector_open: signals::signal(config.initial_inspector_open),
+    editor_open: signals::signal(config.initial_editor_open),
+    editor_height: signals::signal(305.0),
+    main_view: signals::signal(config.initial_main_view),
+    editor_tab: signals::signal(config.initial_editor_tab),
+    library_tab: signals::signal(0),
+    show_tempo_track: signals::signal(false),
+    typing_keys_open: signals::signal(false),
+    tool_mode: signals::signal(0),
+    selected_track_id: signals::signal(0),
+    selected_region_id: signals::signal(init_reg),
+    selected_note_id: signals::signal(init_note),
+    zoom_x: signals::signal(1.0),
+    scroll_beats: signals::signal(0.0),
+    grid_div: signals::signal(4),
+    roll_color_mode: signals::signal(0),
+    transpose_semis: signals::signal(0),
+    theme_idx: signals::signal(mujica_midi::theme_index(config.initial_theme)),
+    aspect_idx: signals::signal(0),
+    bloom_level: signals::signal(0.95),
+    glow_level: signals::signal(1.0),
+    particles_level: signals::signal(1.0),
+    show_sustain_wash: signals::signal(true),
+    master_vol: signals::signal(78),
     key_octave: signals::signal(4),
     live_sustain: signals::signal(false),
-    inspector_open: signals::signal(config.initial_inspector_open),
-    library_open: signals::signal(config.initial_library_open),
-    gm_family_idx: signals::signal(0),
-    selected_track_id: signals::signal(initial_track),
-    selected_region_id: signals::signal(initial_reg),
-    selected_note_id: signals::signal(-1),
-    roll_zoom_x: signals::signal(1.0),
-    roll_scroll_beats: signals::signal(0.0),
-    roll_grid_div: signals::signal(2),
-    roll_filter_track: signals::signal(false),
-    events_filter: signals::signal(0),
-    status_msg: signals::signal("Ready · Space Play · R Rec · Z/X Oct · V Sustain · A..; Play"),
-    midi_status: signals::signal("GM Synth Ready · Drop .sf2 on web or Export .mid/.wav"),
-    audio_count: signals::signal(0),
-    active_live_count: signals::signal(0),
     live_notes: [],
+    live_ver: signals::signal(0),
     next_live_id: 1,
-    stage_clock_secs: config.initial_pos_secs,
-    punch_in_secs: 0.0,
-    last_metro_beat: -1,
-    last_gliss_pitch: -1,
+    last_beat_idx: -1,
+    frame_clock: 0.0,
     dragging_keybed: false,
-    dragging_roll_resize: false,
-    active_pick: None,
+    last_gliss_pitch: -1,
+    engine_native: signals::signal(config.demo_vst_slot0 != ""),
+    engine_output: signals::signal(if config.demo_vst_slot0 != "" { "WASAPI · 48 kHz" } else { "Web Audio · 48 kHz" }),
+    engine_sample_rate: signals::signal(48000),
+    engine_midi_port: signals::signal("No MIDI input"),
+    engine_active_plugins: signals::signal(if config.demo_vst_slot0 != "" { 1 } else { 0 }),
+    master_peak: signals::signal(if config.initial_pos_secs > 0.1 { 0.52 } else { 0.0 }),
+    slot_peaks: init_peaks,
+    meter_ver: signals::signal(0),
+    plugins_list: init_plugins,
+    soundfonts_list: init_sfs,
+    track_inst_names: init_inst_names,
+    track_inst_is_vst: init_inst_vst,
+    library_ver: signals::signal(0),
+    audio_count: signals::signal(0),
+    status_msg: signals::signal("Loaded \{demo.title} · \{demo.notes.length()} notes · \{dur_s}s"),
+    worker: worker,
   }
-  state.sync_programs_to_synth()
-  state
+  s.sync_project_to_engine()
+  s
 }
 
-pub fn StudioState::project(self : StudioState) -> mujica_midi::Project {
-  let _ = self.project_rev.get()
+pub fn DawState::project(self : DawState) -> mujica_midi::Project {
+  let _ = self.proj_ver.get()
   self.project_val
 }
 
-pub fn StudioState::project_untracked(self : StudioState) -> mujica_midi::Project {
+pub fn DawState::project_for_track(self : DawState, slot : Int) -> mujica_midi::Project {
+  if slot >= 0 && slot < self.track_slot_ver.length() {
+    let _ = self.track_slot_ver[slot].get()
+  } else {
+    let _ = self.proj_ver.get()
+  }
   self.project_val
 }
 
-pub fn StudioState::set_project_live(self : StudioState, next : mujica_midi::Project) -> Unit {
-  self.project_val = next
-  self.project_rev.set(self.project_rev.untracked() + 1)
-}
-
-pub fn StudioState::active_channel(self : StudioState) -> Int {
-  let proj = self.project_untracked()
-  match mujica_midi::find_track(proj, self.selected_track_id.untracked()) {
-    Some(tr) => tr.channel
-    None => 0
+pub fn DawState::project_for_event(self : DawState, row : Int) -> mujica_midi::Project {
+  if row >= 0 && row < self.event_row_ver.length() {
+    let _ = self.event_row_ver[row].get()
+  } else {
+    let _ = self.proj_ver.get()
   }
+  self.project_val
 }
 
-pub fn StudioState::active_track_color(self : StudioState) -> Int {
-  let proj = self.project_untracked()
-  match mujica_midi::find_track(proj, self.selected_track_id.untracked()) {
-    Some(tr) => tr.color_idx
-    None => 0
-  }
-}
-
-pub fn StudioState::dispatch_synth_events(
-  self : StudioState,
-  events : Array[mujica_midi::SynthEvent],
-) -> Unit {
+pub fn DawState::bump_project(self : DawState) -> Unit {
+  self.proj_ver.set(self.proj_ver.untracked() + 1)
   let mut i = 0
-  while i < events.length() {
-    let _ = self.worker.send(mujica_synth::synth_event_to_cmd(events[i]))
+  while i < self.track_slot_ver.length() {
+    self.track_slot_ver[i].set(self.track_slot_ver[i].untracked() + 1)
     i += 1
   }
+  let mut r = 0
+  while r < self.event_row_ver.length() {
+    self.event_row_ver[r].set(self.event_row_ver[r].untracked() + 1)
+    r += 1
+  }
 }
 
-pub fn StudioState::sync_programs_to_synth(self : StudioState) -> Unit {
-  let proj = self.project_untracked()
-  self.dispatch_synth_events(mujica_midi::collect_init_program_events(proj))
-  let _ = self.worker.send(mujica_synth::Cmd::MasterVolume(self.master_vol_pct.untracked().round().to_int()))
+pub fn DawState::project_untracked(self : DawState) -> mujica_midi::Project {
+  self.project_val
 }
 
-pub fn StudioState::apply_edit(self : StudioState, next : mujica_midi::Project, msg : String) -> Unit {
-  self.history.push_undo(self.project_untracked())
+pub fn DawState::selected_track(self : DawState) -> mujica_midi::Track {
+  let proj = self.project()
+  let tid = self.selected_track_id.get()
+  let mut i = 0
+  while i < proj.tracks.length() {
+    if proj.tracks[i].id == tid { return proj.tracks[i] }
+    i += 1
+  }
+  if proj.tracks.length() > 0 {
+    proj.tracks[0]
+  } else {
+    mujica_midi::default_track(0, "Track 1", 0, 0, None)
+  }
+}
+
+pub fn DawState::track_inst_label(self : DawState, track_id : Int) -> String {
+  let _ = self.library_ver.get()
+  let proj = self.project_for_track(track_id)
+  if track_id >= 0 && track_id < self.track_inst_names.length() {
+    let name = self.track_inst_names[track_id]
+    if name != "" { return name }
+  }
+  let mut i = 0
+  while i < proj.tracks.length() {
+    if proj.tracks[i].id == track_id {
+      return mujica_midi::gm_program_name(proj.tracks[i].channel, proj.tracks[i].program)
+    }
+    i += 1
+  }
+  "Acoustic Grand Piano"
+}
+
+pub fn DawState::track_is_vst(self : DawState, track_id : Int) -> Bool {
+  let _ = self.library_ver.get()
+  if track_id >= 0 && track_id < self.track_inst_is_vst.length() {
+    self.track_inst_is_vst[track_id]
+  } else {
+    false
+  }
+}
+
+pub fn DawState::slot_peak(self : DawState, slot : Int) -> Double {
+  let _ = self.meter_ver.get()
+  if slot >= 0 && slot < self.slot_peaks.length() {
+    self.slot_peaks[slot]
+  } else {
+    0.0
+  }
+}
+
+pub fn DawState::sync_project_to_engine(self : DawState) -> Unit {
+  let json = mujica_midi::encode_project_json(self.project_val)
+  let _ = self.worker.send(mujica_synth::Cmd::EngineLoadProjectJson(json))
+}
+
+pub fn DawState::ensure_track_inst_slots(self : DawState, count : Int) -> Unit {
+  let proj = self.project_val
+  while self.track_inst_names.length() < count {
+    let idx = self.track_inst_names.length()
+    let ch = if idx < proj.tracks.length() { proj.tracks[idx].channel } else { 0 }
+    let prog = if idx < proj.tracks.length() { proj.tracks[idx].program } else { 0 }
+    self.track_inst_names.push(mujica_midi::gm_program_name(ch, prog))
+    self.track_inst_is_vst.push(false)
+  }
+}
+
+pub fn DawState::apply_edit(self : DawState, next : mujica_midi::Project, msg : String) -> Unit {
+  self.history.push_undo(self.project_val)
   self.project_val = next
+  self.ensure_track_inst_slots(next.tracks.length())
   self.bpm_val.set(next.bpm)
   self.split_pitch.set(next.split_pitch)
-  self.project_rev.set(self.project_rev.untracked() + 1)
+  self.bump_project()
+  self.undo_label.set(msg)
   self.status_msg.set(msg)
+  self.sync_project_to_engine()
 }
 
-pub fn StudioState::replace_project(self : StudioState, next : mujica_midi::Project, msg : String) -> Unit {
-  let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+pub fn DawState::undo(self : DawState) -> Unit {
+  match self.history.undo(self.project_val) {
+    Some(prev) => {
+      self.project_val = prev
+      self.bpm_val.set(prev.bpm)
+      self.split_pitch.set(prev.split_pitch)
+      self.bump_project()
+      let lbl = self.undo_label.untracked()
+      self.status_msg.set("Undo: \{lbl}")
+      self.sync_project_to_engine()
+    }
+    None => self.status_msg.set("Nothing to undo")
+  }
+}
+
+pub fn DawState::redo(self : DawState) -> Unit {
+  match self.history.redo(self.project_val) {
+    Some(next_p) => {
+      self.project_val = next_p
+      self.bpm_val.set(next_p.bpm)
+      self.split_pitch.set(next_p.split_pitch)
+      self.bump_project()
+      let lbl = self.undo_label.untracked()
+      self.status_msg.set("Redo: \{lbl}")
+      self.sync_project_to_engine()
+    }
+    None => self.status_msg.set("Nothing to redo")
+  }
+}
+
+pub fn DawState::handle_worker_event(self : DawState, ev : mujica_synth::Ev) -> Unit {
+  match ev {
+    mujica_synth::Ev::NoteTriggered(_, _, _) => {
+      self.audio_count.set(self.audio_count.untracked() + 1)
+    }
+    mujica_synth::Ev::MidiExported(_, _, summary) => {
+      self.status_msg.set(summary)
+    }
+    mujica_synth::Ev::WavExported(_, _, summary) => {
+      self.status_msg.set(summary)
+    }
+    mujica_synth::Ev::SettingsSaved(_) => ()
+    mujica_synth::Ev::StatusInfo(info) => {
+      self.status_msg.set(info)
+    }
+    mujica_synth::Ev::EngineReady(out, sr, is_native, plugins, sfs, def_sf) => {
+      self.engine_native.set(is_native)
+      let khz = sr / 1000
+      self.engine_output.set("\{out} · \{khz} kHz")
+      self.engine_sample_rate.set(sr)
+      if plugins.length() > 0 { self.plugins_list = plugins }
+      if sfs.length() > 0 { self.soundfonts_list = sfs }
+      if def_sf != "" && self.track_inst_names.length() > 0 && !self.track_inst_is_vst[0] {
+        self.track_inst_names[0] = def_sf
+      }
+      self.library_ver.set(self.library_ver.untracked() + 1)
+      self.status_msg.set("Native engine ready: \{out} (\{khz} kHz) · \{plugins.length()} VSTs · \{sfs.length()} SF2s")
+    }
+    mujica_synth::Ev::EngineMeter(playing, pos, _dur, peak, slot_peaks, active_plugins, midi_port) => {
+      if self.engine_native.untracked() {
+        if playing { self.pos_secs.set(pos) }
+        self.master_peak.set(peak)
+        let mut i = 0
+        while i < slot_peaks.length() && i < self.slot_peaks.length() {
+          self.slot_peaks[i] = slot_peaks[i]
+          i += 1
+        }
+        self.engine_active_plugins.set(active_plugins)
+        self.engine_midi_port.set(if midi_port != "" { midi_port } else { "No MIDI input" })
+        self.meter_ver.set(self.meter_ver.untracked() + 1)
+      }
+    }
+    mujica_synth::Ev::EngineMidiIn(key, vel) => {
+      if vel > 0 {
+        self.press_live_key(key, vel)
+      } else {
+        self.release_live_key(key)
+      }
+    }
+    mujica_synth::Ev::EnginePluginLoaded(slot, name, _path, pid) => {
+      self.ensure_track_inst_slots(slot + 1)
+      self.track_inst_names[slot] = name
+      self.track_inst_is_vst[slot] = true
+      self.library_ver.set(self.library_ver.untracked() + 1)
+      self.status_msg.set("Loaded VST \{name} on Track \{slot + 1} (host PID \{pid})")
+    }
+  }
+}
+
+pub fn DawState::select_demo(self : DawState, idx : Int) -> Unit {
+  let demo = mujica_midi::demo_by_index(idx)
   self.playing.set(false)
-  if self.recording.untracked() {
-    self.recording.set(false)
-    let _ = self.recorder.finish_into_project(self.stage_clock_secs, self.project_untracked(), 0)
-  }
-  self.project_val = next
-  self.bpm_val.set(next.bpm)
-  self.split_pitch.set(next.split_pitch)
+  self.recording.set(false)
   self.pos_secs.set(0.0)
-  self.selected_note_id.set(-1)
-  self.selected_track_id.set(if next.tracks.length() > 0 { next.tracks[0].id } else { 0 })
-  self.selected_region_id.set(if next.regions.length() > 0 { next.regions[0].id } else { -1 })
-  self.roll_scroll_beats.set(0.0)
-  self.project_rev.set(self.project_rev.untracked() + 1)
-  self.sync_programs_to_synth()
-  self.status_msg.set(msg)
-}
-
-pub fn StudioState::load_demo(self : StudioState, idx : Int) -> Unit {
-  let proj = mujica_midi::demo_by_index(idx)
   self.demo_idx.set(idx)
-  self.replace_project(proj, "Loaded \{proj.title} · \{proj.notes.length()} notes · \{proj.tracks.length()} tracks")
+  self.project_val = demo
+  self.track_inst_names.clear()
+  self.track_inst_is_vst.clear()
+  self.ensure_track_inst_slots(demo.tracks.length())
+  self.bpm_val.set(demo.bpm)
+  self.split_pitch.set(demo.split_pitch)
+  self.selected_track_id.set(0)
+  self.selected_region_id.set(if demo.regions.length() > 0 { demo.regions[0].id } else { -1 })
+  self.selected_note_id.set(if demo.notes.length() > 0 { demo.notes[0].id } else { -1 })
+  self.bump_project()
+  self.library_ver.set(self.library_ver.untracked() + 1)
+  let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+  self.sync_project_to_engine()
+  self.status_msg.set("Loaded \{demo.title} · \{demo.notes.length()} notes")
 }
 
-pub fn StudioState::persist_settings(self : StudioState) -> Unit {
-  let s = mujica_midi::StudioSettings::{
-    theme_idx: self.theme_idx.untracked(),
-    aspect_idx: self.aspect_idx.untracked(),
-    color_mode_idx: self.color_mode_idx.untracked(),
-    bloom_pct: self.bloom_pct.untracked(),
-    glow_pct: self.glow_pct.untracked(),
-    particles_pct: self.particles_pct.untracked(),
-    look_ahead_secs: self.look_ahead_secs.untracked(),
-    master_volume: self.master_vol_pct.untracked() / 100.0,
-    key_octave: self.key_octave.untracked(),
-    inspector_open: self.inspector_open.untracked(),
-    library_open: self.library_open.untracked(),
-  }
-  let _ = self.worker.send(mujica_synth::Cmd::SaveSettings(mujica_midi::encode_settings_json(s)))
-}
-
-pub fn StudioState::prune_live_notes(self : StudioState) -> Unit {
-  let now = self.stage_clock_secs
-  let keep : Array[mujica_midi::LiveNote] = []
-  let mut active_cnt = 0
-  let mut i = 0
-  while i < self.live_notes.length() {
-    let ln = self.live_notes[i]
-    if ln.released_secs < 0.0 {
-      keep.push(ln)
-      active_cnt += 1
-    } else if now - ln.released_secs <= 4.0 {
-      keep.push(ln)
-    }
-    i += 1
-  }
-  self.live_notes.clear()
-  i = 0
-  while i < keep.length() {
-    self.live_notes.push(keep[i])
-    i += 1
-  }
-  if active_cnt != self.active_live_count.untracked() {
-    self.active_live_count.set(active_cnt)
-  }
-}
-
-pub fn StudioState::press_live_key(self : StudioState, pitch : Int, velocity : Int) -> Unit {
-  let p = mujica_midi::clamp_int(pitch, 21, 108)
-  let v = mujica_midi::clamp_int(velocity, 1, 127)
-  let ch = self.active_channel()
-  let now = self.stage_clock_secs
-  // Release any already-held live trail for this exact pitch
-  let mut i = 0
-  while i < self.live_notes.length() {
-    if self.live_notes[i].pitch == p && self.live_notes[i].released_secs < 0.0 {
-      let old = self.live_notes[i]
-      self.live_notes[i] = mujica_midi::LiveNote::{
-        id: old.id, pitch: old.pitch, velocity: old.velocity,
-        start_secs: old.start_secs, released_secs: now,
-        is_right: old.is_right, track_color: old.track_color,
-      }
-    }
-    i += 1
-  }
-  let id = self.next_live_id
-  self.next_live_id += 1
-  self.live_notes.push(mujica_midi::LiveNote::{
-    id: id,
-    pitch: p,
-    velocity: v,
-    start_secs: now,
-    released_secs: -1.0,
-    is_right: p >= self.split_pitch.untracked(),
-    track_color: self.active_track_color(),
-  })
-  self.active_live_count.set(self.active_live_count.untracked() + 1)
-  if self.recording.untracked() {
-    self.recorder.note_on(p, v, now)
-  }
-  let _ = self.worker.send(mujica_synth::Cmd::NoteOn(ch, p, v))
-  self.status_msg.set("Live \{mujica_midi::pitch_name(p)} · vel \{v} · Ch \{ch + 1}")
-}
-
-pub fn StudioState::release_live_key(self : StudioState, pitch : Int) -> Unit {
-  let p = mujica_midi::clamp_int(pitch, 21, 108)
-  let now = self.stage_clock_secs
-  let ch = self.active_channel()
-  let mut released_any = false
-  let mut i = 0
-  while i < self.live_notes.length() {
-    if self.live_notes[i].pitch == p && self.live_notes[i].released_secs < 0.0 {
-      let old = self.live_notes[i]
-      self.live_notes[i] = mujica_midi::LiveNote::{
-        id: old.id, pitch: old.pitch, velocity: old.velocity,
-        start_secs: old.start_secs, released_secs: now,
-        is_right: old.is_right, track_color: old.track_color,
-      }
-      released_any = true
-    }
-    i += 1
-  }
-  if released_any {
-    if self.recording.untracked() {
-      self.recorder.note_off(p, now)
-    }
-    let _ = self.worker.send(mujica_synth::Cmd::NoteOff(ch, p))
-    self.prune_live_notes()
-  }
-}
-
-pub fn StudioState::release_all_live_keys(self : StudioState) -> Unit {
-  let now = self.stage_clock_secs
-  let ch = self.active_channel()
-  let mut i = 0
-  while i < self.live_notes.length() {
-    if self.live_notes[i].released_secs < 0.0 {
-      let old = self.live_notes[i]
-      self.live_notes[i] = mujica_midi::LiveNote::{
-        id: old.id, pitch: old.pitch, velocity: old.velocity,
-        start_secs: old.start_secs, released_secs: now,
-        is_right: old.is_right, track_color: old.track_color,
-      }
-      if self.recording.untracked() {
-        self.recorder.note_off(old.pitch, now)
-      }
-      let _ = self.worker.send(mujica_synth::Cmd::NoteOff(ch, old.pitch))
-    }
-    i += 1
-  }
-  self.active_live_count.set(0)
-}
-
-pub fn StudioState::set_live_sustain(self : StudioState, down : Bool) -> Unit {
-  self.live_sustain.set(down)
-  let cc_val = if down { 127 } else { 0 }
-  let ch = self.active_channel()
-  let _ = self.worker.send(mujica_synth::Cmd::ControlChange(ch, mujica_midi::cc_sustain, cc_val))
-  if self.recording.untracked() {
-    self.recorder.sustain(down, self.stage_clock_secs)
-  }
-  self.status_msg.set(if down { "Sustain Pedal ON (CC 64 = 127)" } else { "Sustain Pedal OFF (CC 64 = 0)" })
-}
-
-pub fn StudioState::toggle_play(self : StudioState) -> Unit {
-  let next = !self.playing.untracked()
-  self.playing.set(next)
-  if next {
-    self.sync_programs_to_synth()
-    let proj = self.project_untracked()
-    let cur = self.pos_secs.untracked()
-    self.last_metro_beat = -1
-    self.dispatch_synth_events(mujica_midi::collect_step_events(proj, cur, cur + 0.001, true))
-    self.status_msg.set("Playing · \{proj.title}")
-  } else {
-    let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
-    self.status_msg.set("Paused at \{mujica_midi::format_timecode(self.pos_secs.untracked())}")
-  }
-}
-
-pub fn StudioState::toggle_record(self : StudioState) -> Unit {
-  if self.recording.untracked() {
-    // Commit recorded take into selected track
-    let proj = self.project_untracked()
-    let tid = self.selected_track_id.untracked()
-    let committed = self.recorder.finish_into_project(
-      self.stage_clock_secs, proj, tid, punch_in_secs=self.punch_in_secs,
-    )
-    self.recording.set(false)
+pub fn DawState::toggle_play(self : DawState) -> Unit {
+  let was = self.playing.untracked()
+  if was {
     self.playing.set(false)
+    let _ = self.worker.send(mujica_synth::Cmd::EnginePause)
     let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
-    match committed {
-      Some(updated) => {
-        let added = updated.notes.length() - proj.notes.length()
-        self.apply_edit(updated, "Recorded +\{added} notes into Track \{tid + 1}")
-      }
-      None => self.status_msg.set("Recording stopped (no notes captured)")
-    }
+    self.status_msg.set("Paused")
   } else {
-    // Start recording at current playhead
-    self.punch_in_secs = self.pos_secs.untracked()
-    self.recorder.start(self.stage_clock_secs)
-    if self.live_sustain.untracked() {
-      self.recorder.seed_sustain(127)
+    let proj = self.project_val
+    let dur = mujica_midi::project_duration_secs(proj)
+    if self.pos_secs.untracked() >= dur - 0.05 {
+      self.pos_secs.set(0.0)
     }
-    self.recording.set(true)
     self.playing.set(true)
-    self.sync_programs_to_synth()
-    self.status_msg.set("Recording on Track \{self.selected_track_id.untracked() + 1} · Play keys or click keyboard")
+    let _ = self.worker.send(mujica_synth::Cmd::EnginePlay(self.pos_secs.untracked()))
+    self.status_msg.set("Playing \{proj.title}")
   }
 }
 
-/// Exact two-step Stop (M24):
-/// 1) If recording -> commit & pause at current playhead.
-/// 2) Else if playing -> pause at current playhead.
-/// 3) Else (already stopped) -> rewind playhead cleanly to 0:00.0.
-pub fn StudioState::stop_transport(self : StudioState) -> Unit {
-  self.release_all_live_keys()
+pub fn DawState::stop_or_rewind(self : DawState) -> Unit {
   if self.recording.untracked() {
     self.toggle_record()
     return
   }
   if self.playing.untracked() {
     self.playing.set(false)
+    let _ = self.worker.send(mujica_synth::Cmd::EnginePause)
     let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
-    self.status_msg.set("Stopped at \{mujica_midi::format_timecode(self.pos_secs.untracked())} (press Stop again to rewind)")
+    self.status_msg.set("Stopped (press Stop again to rewind)")
   } else {
     self.pos_secs.set(0.0)
-    self.roll_scroll_beats.set(0.0)
-    self.last_metro_beat = -1
+    let _ = self.worker.send(mujica_synth::Cmd::EngineStop)
     let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
-    self.status_msg.set("Rewound to 0:00.0")
+    self.status_msg.set("Playhead at Bar 1.1.1.00")
   }
 }
 
-pub fn StudioState::step_frame(self : StudioState, dt : Double) -> Unit {
-  self.stage_clock_secs = self.stage_clock_secs + dt
-  self.prune_live_notes()
-  self.poll_picked_files()
+pub fn DawState::seek_to_tick(self : DawState, tick : Int) -> Unit {
+  let secs = mujica_midi::project_tick_to_secs(self.project_val, tick)
+  self.pos_secs.set(if secs < 0.0 { 0.0 } else { secs })
+  let _ = self.worker.send(mujica_synth::Cmd::EngineSeek(secs))
+  let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+}
 
-  if !self.playing.untracked() {
-    return
-  }
-  let proj = self.project_untracked()
-  let prev = self.pos_secs.untracked()
-  let dur = mujica_midi::project_duration_secs(proj)
-  let next = prev + dt
-
-  // Metronome click on beat boundary
-  if self.metronome_on.untracked() && proj.ppq > 0 {
-    let cur_tick = mujica_midi::project_secs_to_tick(proj, next)
-    let beat_idx = cur_tick / proj.ppq
-    if beat_idx != self.last_metro_beat {
-      self.last_metro_beat = beat_idx
-      let accent = (beat_idx % (if proj.time_sig_num > 0 { proj.time_sig_num } else { 4 })) == 0
-      let _ = self.worker.send(mujica_synth::Cmd::MetronomeClick(accent))
-    }
-  }
-
-  if !self.recording.untracked() && next >= dur {
-    if self.loop_on.untracked() {
-      self.dispatch_synth_events(mujica_midi::collect_step_events(proj, prev, dur, false))
-      let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
-      self.pos_secs.set(0.0)
-      self.last_metro_beat = -1
-      self.dispatch_synth_events(mujica_midi::collect_step_events(proj, 0.0, 0.001, true))
-    } else {
-      self.dispatch_synth_events(mujica_midi::collect_step_events(proj, prev, dur, false))
-      self.playing.set(false)
-      self.pos_secs.set(dur)
-      let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
-      self.status_msg.set("Reached end of score")
+pub fn DawState::toggle_record(self : DawState) -> Unit {
+  if self.recording.untracked() {
+    self.recording.set(false)
+    self.playing.set(false)
+    let tid = self.selected_track_id.untracked()
+    let prev_n = self.project_val.notes.length()
+    match self.recorder.finish_into_project(self.frame_clock, self.project_val, tid, punch_in_secs=self.pos_secs.untracked()) {
+      Some(merged) => {
+        let added_n = merged.notes.length() - prev_n
+        self.apply_edit(merged, "Recorded \{added_n} MIDI notes to Track \{tid + 1}")
+      }
+      None => self.status_msg.set("Recording stopped (0 notes captured)")
     }
   } else {
-    self.dispatch_synth_events(mujica_midi::collect_step_events(proj, prev, next, false))
-    self.pos_secs.set(next)
+    self.recorder.start(self.frame_clock)
+    self.recording.set(true)
+    self.playing.set(true)
+    self.status_msg.set("Recording MIDI on Track \{self.selected_track_id.untracked() + 1}...")
   }
 }
 
-pub fn StudioState::open_file_dialog(self : StudioState) -> Unit {
-  match hostapi::pick(hostapi::PickKind::Files) {
-    Some(p) => {
-      self.active_pick = Some(p)
-      self.status_msg.set("Select a .mid, .midi, or .mujica file…")
+pub fn DawState::press_live_key(self : DawState, pitch : Int, velocity : Int) -> Unit {
+  let p = mujica_midi::clamp_int(pitch, 21, 108)
+  let tid = self.selected_track_id.untracked()
+  let tr = self.selected_track()
+  let _ = self.worker.send(mujica_synth::Cmd::NoteOn(tr.channel, p, velocity))
+  let now = self.frame_clock
+  let lid = self.next_live_id
+  self.next_live_id = lid + 1
+  self.live_notes.push(mujica_midi::LiveNote::{
+    id: lid,
+    pitch: p,
+    velocity: velocity,
+    start_secs: now,
+    released_secs: now + 0.45,
+    is_right: p >= self.split_pitch.untracked(),
+    track_color: tr.color_idx,
+  })
+  self.live_ver.set(self.live_ver.untracked() + 1)
+  if self.recording.untracked() {
+    self.recorder.note_on(p, velocity, now)
+  }
+  let pk = mujica_midi::clamp_f(velocity.to_double() / 127.0 * 0.82, 0.2, 0.92)
+  self.master_peak.set(pk)
+  if tid >= 0 && tid < self.slot_peaks.length() {
+    self.slot_peaks[tid] = pk
+  }
+  self.meter_ver.set(self.meter_ver.untracked() + 1)
+  self.status_msg.set("Audition \{mujica_midi::pitch_name(p)} · vel \{velocity} · Track \{tid + 1}")
+}
+
+pub fn DawState::release_live_key(self : DawState, pitch : Int) -> Unit {
+  let p = mujica_midi::clamp_int(pitch, 21, 108)
+  let tr = self.selected_track()
+  let _ = self.worker.send(mujica_synth::Cmd::NoteOff(tr.channel, p))
+  if self.recording.untracked() {
+    self.recorder.note_off(p, self.frame_clock)
+  }
+}
+
+pub fn DawState::set_live_sustain(self : DawState, down : Bool) -> Unit {
+  self.live_sustain.set(down)
+  let tr = self.selected_track()
+  let _ = self.worker.send(mujica_synth::Cmd::ControlChange(tr.channel, 64, if down { 127 } else { 0 }))
+  if self.recording.untracked() {
+    self.recorder.sustain(down, self.frame_clock)
+  }
+}
+
+pub fn DawState::adjust_bpm(self : DawState, delta : Double) -> Unit {
+  let next_bpm = mujica_midi::clamp_f(self.bpm_val.untracked() + delta, 40.0, 240.0)
+  let next = mujica_midi::set_project_bpm(self.project_val, next_bpm)
+  self.apply_edit(next, "Tempo -> \{next_bpm.round().to_int()} BPM")
+}
+
+pub fn DawState::quantize_selected(self : DawState) -> Unit {
+  let proj = self.project_val
+  let div = self.grid_div.untracked()
+  let grid = proj.ppq / (if div <= 0 { 4 } else { div })
+  let next = mujica_midi::quantize_project(proj, if grid > 0 { grid } else { 120 })
+  self.apply_edit(next, "Quantized to 1/\{div * 4} grid")
+}
+
+pub fn DawState::split_at_playhead(self : DawState) -> Unit {
+  let proj = self.project_val
+  let rid = self.selected_region_id.untracked()
+  if rid < 0 {
+    self.status_msg.set("Select a region to split")
+    return
+  }
+  let tick = mujica_midi::project_secs_to_tick(proj, self.pos_secs.untracked())
+  let next = mujica_midi::split_region(proj, rid, tick)
+  self.apply_edit(next, "Split region at \{mujica_midi::format_bar_beat(proj, tick)}")
+}
+
+pub fn DawState::add_new_track(self : DawState) -> Unit {
+  let proj = self.project_val
+  let idx = proj.tracks.length() + 1
+  let next_ch = proj.tracks.length() % 16
+  let ch = if next_ch == 9 { 10 } else { next_ch }
+  let next = mujica_midi::add_track(proj, "Track \{idx}", ch, 0, None)
+  let new_id = if next.tracks.length() > 0 { next.tracks[next.tracks.length() - 1].id } else { 0 }
+  self.selected_track_id.set(new_id)
+  self.apply_edit(next, "Added Track \{idx}")
+}
+
+pub fn DawState::toggle_track_mute(self : DawState, track_id : Int) -> Unit {
+  let next = mujica_midi::toggle_track_mute(self.project_val, track_id)
+  self.apply_edit(next, "Toggled Mute on Track \{track_id + 1}")
+}
+
+pub fn DawState::toggle_track_solo(self : DawState, track_id : Int) -> Unit {
+  let next = mujica_midi::toggle_track_solo(self.project_val, track_id)
+  self.apply_edit(next, "Toggled Solo on Track \{track_id + 1}")
+}
+
+pub fn DawState::set_track_volume_01(self : DawState, track_id : Int, vol01 : Double) -> Unit {
+  let v = mujica_midi::clamp_f(vol01, 0.0, 1.0)
+  let next = mujica_midi::set_track_volume(self.project_val, track_id, v)
+  self.project_val = next
+  self.proj_ver.set(self.proj_ver.untracked() + 1)
+  if track_id >= 0 && track_id < self.track_slot_ver.length() {
+    self.track_slot_ver[track_id].set(self.track_slot_ver[track_id].untracked() + 1)
+  }
+  let _ = self.worker.send(mujica_synth::Cmd::TrackVolume(track_id, (v * 127.0).round().to_int()))
+}
+
+pub fn DawState::set_master_volume(self : DawState, vol : Int) -> Unit {
+  let v = mujica_midi::clamp_int(vol, 0, 100)
+  self.master_vol.set(v)
+  let _ = self.worker.send(mujica_synth::Cmd::MasterVolume(v))
+}
+
+pub fn DawState::load_vst_on_selected(self : DawState, name : String, path : String) -> Unit {
+  let tid = self.selected_track_id.untracked()
+  self.ensure_track_inst_slots(tid + 1)
+  self.track_inst_names[tid] = name
+  self.track_inst_is_vst[tid] = true
+  self.library_ver.set(self.library_ver.untracked() + 1)
+  let _ = self.worker.send(mujica_synth::Cmd::EngineLoadPlugin(tid, path))
+  self.status_msg.set("Loading VST \{name} on Track \{tid + 1}...")
+}
+
+pub fn DawState::load_soundfont_on_selected(self : DawState, name : String, path : String) -> Unit {
+  let tid = self.selected_track_id.untracked()
+  self.ensure_track_inst_slots(tid + 1)
+  self.track_inst_names[tid] = name
+  self.track_inst_is_vst[tid] = false
+  self.library_ver.set(self.library_ver.untracked() + 1)
+  if path == "" {
+    let _ = self.worker.send(mujica_synth::Cmd::EngineLoadBuiltinPiano(tid))
+  } else {
+    let _ = self.worker.send(mujica_synth::Cmd::EngineLoadSoundfont(tid, path, 0, 0))
+  }
+  self.status_msg.set("Loaded \{name} on Track \{tid + 1}")
+}
+
+pub fn DawState::load_gm_program_on_selected(self : DawState, program : Int) -> Unit {
+  let tid = self.selected_track_id.untracked()
+  let next = mujica_midi::set_track_program(self.project_val, tid, 0, program)
+  self.ensure_track_inst_slots(tid + 1)
+  let name = mujica_midi::gm_program_name(0, program)
+  self.track_inst_names[tid] = name
+  self.track_inst_is_vst[tid] = false
+  self.library_ver.set(self.library_ver.untracked() + 1)
+  let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(tid, 0, program))
+  self.apply_edit(next, "Track \{tid + 1} -> \{name}")
+}
+
+pub fn DawState::export_midi(self : DawState) -> Unit {
+  let json = mujica_midi::encode_project_json(self.project_val)
+  let _ = self.worker.send(mujica_synth::Cmd::ExportMidiJson(json))
+}
+
+pub fn DawState::bounce_wav(self : DawState) -> Unit {
+  if self.engine_native.untracked() {
+    let _ = self.worker.send(mujica_synth::Cmd::EngineBounceWav("mujica-bounce-24bit.wav", 48000))
+  } else {
+    let json = mujica_midi::encode_project_json(self.project_val)
+    let _ = self.worker.send(mujica_synth::Cmd::ExportWavJson(json, 48000))
+  }
+}
+
+pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
+  self.frame_clock = self.frame_clock + dt
+
+  if !self.engine_native.untracked() {
+    let mp = self.master_peak.untracked()
+    if mp > 0.005 {
+      self.master_peak.set(mp * 0.90)
+      let mut i = 0
+      while i < self.slot_peaks.length() {
+        self.slot_peaks[i] = self.slot_peaks[i] * 0.90
+        i += 1
+      }
+      self.meter_ver.set(self.meter_ver.untracked() + 1)
     }
-    None => self.status_msg.set("File picker unavailable on this host")
   }
-}
 
-pub fn StudioState::poll_picked_files(self : StudioState) -> Unit {
-  match self.active_pick {
-    Some(p) => {
-      match p.files() {
-        Some(files) => {
-          self.active_pick = None
-          if files.length() == 0 {
-            self.status_msg.set("File open cancelled")
-            return
-          }
-          let f = files[0]
-          // Try JSON `.mujica` first if bytes start with '{' (123)
-          let mut loaded = false
-          let raw_ints = mujica_midi::bytes_to_ints(f.bytes)
-          if raw_ints.length() > 0 && raw_ints[0] == 123 {
-            let sb = StringBuilder::new()
-            let mut i = 0
-            while i < raw_ints.length() {
-              sb.write_char(raw_ints[i].unsafe_to_char())
-              i += 1
-            }
-            match mujica_midi::decode_project_json(sb.to_string()) {
-              Some(proj) => {
-                self.replace_project(proj, "Opened \{f.name} · \{proj.notes.length()} notes")
-                loaded = true
-              }
-              None => ()
-            }
-          }
-          if !loaded {
-            match mujica_midi::decode_smf_bytes(f.bytes, title=f.name) {
-              Some(proj) => {
-                self.replace_project(proj, "Imported MIDI \{f.name} · \{proj.notes.length()} notes · \{proj.tracks.length()} tracks")
-              }
-              None => self.status_msg.set("Unsupported file: \{f.name} (drop .sf2 directly on web)")
-            }
-          }
-        }
-        None => ()
+  if self.playing.untracked() && !self.engine_native.untracked() {
+    let proj = self.project_val
+    let prev_s = self.pos_secs.untracked()
+    let dur = mujica_midi::project_duration_secs(proj)
+    let mut next_s = prev_s + dt
+    if next_s >= dur {
+      if self.loop_enabled.untracked() {
+        next_s = 0.0
+        let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+      } else {
+        next_s = dur
+        self.playing.set(false)
+        let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
       }
     }
-    None => ()
-  }
-}
+    self.pos_secs.set(next_s)
 
-pub fn StudioState::export_mid(self : StudioState) -> Unit {
-  let proj = self.project_untracked()
-  let bytes = mujica_midi::encode_smf_bytes(proj)
-  let saved = hostapi::save_file("mujica-score.mid", bytes)
-  let json = mujica_midi::encode_project_json(proj)
-  let _ = self.worker.send(mujica_synth::Cmd::ExportMidiJson(json))
-  let tag = if saved { "Saved" } else { "Encoded" }
-  self.midi_status.set("\{tag} mujica-score.mid · \{bytes.length()} B · \{proj.notes.length()} notes")
-  self.status_msg.set("\{tag} SMF Type 1 (\{bytes.length()} bytes)")
-}
-
-pub fn StudioState::export_wav(self : StudioState) -> Unit {
-  let proj = self.project_untracked()
-  let bytes = mujica_synth::render_project_wav(proj, sample_rate=22050, max_secs=24.0)
-  let saved = hostapi::save_file("mujica-mix.wav", bytes)
-  let tag = if saved { "Saved" } else { "Rendered" }
-  self.midi_status.set("\{tag} mujica-mix.wav (24-bit) · \{bytes.length() / 1024} KB")
-  self.status_msg.set("\{tag} 24-bit Stereo WAV (\{bytes.length() / 1024} KB)")
-}
-
-pub fn StudioState::export_mujica_json(self : StudioState) -> Unit {
-  let proj = self.project_untracked()
-  let json = mujica_midi::encode_project_json(proj)
-  let arr : Array[Int] = []
-  let mut i = 0
-  while i < json.length() {
-    arr.push(json[i])
-    i += 1
-  }
-  let bytes = mujica_midi::ints_to_bytes(arr)
-  let saved = hostapi::save_file("project.mujica", bytes)
-  let tag = if saved { "Saved" } else { "Serialized" }
-  self.midi_status.set("\{tag} project.mujica · \{bytes.length()} B")
-  self.status_msg.set("\{tag} .mujica project (\{proj.tracks.length()} tracks)")
-}
-
-pub fn StudioState::undo(self : StudioState) -> Unit {
-  match self.history.undo(self.project_untracked()) {
-    Some(prev) => {
-      self.project_val = prev
-      self.bpm_val.set(prev.bpm)
-      self.split_pitch.set(prev.split_pitch)
-      self.project_rev.set(self.project_rev.untracked() + 1)
-      self.sync_programs_to_synth()
-      self.status_msg.set("Undo · \{prev.notes.length()} notes")
+    let evs = mujica_midi::collect_step_events(proj, prev_s, next_s, prev_s <= 0.0001)
+    let mut peak_hit = 0.0
+    let mut i = 0
+    while i < evs.length() {
+      let ev = evs[i]
+      let _ = self.worker.send(mujica_synth::synth_event_to_cmd(ev))
+      match ev {
+        mujica_midi::SynthEvent::NoteOn(ch, _p, vel) => {
+          let lv = vel.to_double() / 127.0 * 0.85
+          if lv > peak_hit { peak_hit = lv }
+          if ch >= 0 && ch < self.slot_peaks.length() && lv > self.slot_peaks[ch] {
+            self.slot_peaks[ch] = lv
+          }
+        }
+        _ => ()
+      }
+      i += 1
     }
-    None => self.status_msg.set("Nothing to undo")
+    if peak_hit > self.master_peak.untracked() {
+      self.master_peak.set(peak_hit)
+      self.meter_ver.set(self.meter_ver.untracked() + 1)
+    }
+    if self.metronome_on.untracked() {
+      let tick = mujica_midi::project_secs_to_tick(proj, next_s)
+      let beat = tick / (if proj.ppq > 0 { proj.ppq } else { 480 })
+      if beat != self.last_beat_idx {
+        self.last_beat_idx = beat
+        let beats_per_bar = if proj.time_sig_num > 0 { proj.time_sig_num } else { 4 }
+        let _ = self.worker.send(mujica_synth::Cmd::MetronomeClick(beat % beats_per_bar == 0))
+      }
+    }
   }
 }
 
-pub fn StudioState::redo(self : StudioState) -> Unit {
-  match self.history.redo(self.project_untracked()) {
-    Some(next) => {
-      self.project_val = next
-      self.bpm_val.set(next.bpm)
-      self.split_pitch.set(next.split_pitch)
-      self.project_rev.set(self.project_rev.untracked() + 1)
-      self.sync_programs_to_synth()
-      self.status_msg.set("Redo · \{next.notes.length()} notes")
+pub fn format_db_from_01(v : Double) -> String {
+  if v <= 0.01 {
+    "-inf"
+  } else {
+    let db = if v >= 0.78 {
+      (v - 0.78) / 0.22 * 6.0
+    } else {
+      -48.0 * (1.0 - v / 0.78)
     }
-    None => self.status_msg.set("Nothing to redo")
+    let tenths = (db * 10.0).round().to_int()
+    let sign = if tenths > 0 { "+" } else if tenths < 0 { "-" } else { "" }
+    let abs_t = if tenths < 0 { -tenths } else { tenths }
+    "\{sign}\{abs_t / 10}.\{abs_t % 10}"
   }
 }

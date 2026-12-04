@@ -1,0 +1,572 @@
+// Left Docked Drawers:
+// 1) Instrument Library (220px, shortcut `Y`): VST3/VST2 Plugins (Kontakt 8, Pianoteq 8, ...),
+//    SoundFont2 (.sf2) library, and General MIDI 128 patches.
+// 2) Logic Pro Inspector (236px, shortcut `I`):
+//    - Region parameters (Quantize, Transpose, Split)
+//    - Track parameters (MIDI Ch, Instrument badge, Open Editor / Library)
+//    - Dual Vertical Channel Strips (Selected Track | Stereo Out) with EQ thumbnail,
+//      green/purple Instrument slot pill, M/S toggles, Pan, dB readout, and interactive
+//      GPU vertical fader + L/R segmented peak meter (`mujica_stage::meter_canvas`).
+
+import "ui"
+import "view"
+import "mujica_midi"
+import "mujica_stage"
+import "mujica_synth"
+
+/// Instrument Library drawer (220px wide, shown when `s.library_open` is true).
+pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row in={parent} width={221.0} shown_by={fn() { s.library_open.get() }} rigid>
+    <ui::Col width={220.0} bg={c_panel} clip rigid ref_view={fn(col : view::View) {
+      // Drawer Header
+      let _ = <ui::Row in={col} height={28.0} pad_x={10.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(p : view::View) {
+        let _ = <ui::Text in={p} text="LIBRARY" size={10.0} weight={700} color={c_text_sec} />
+        let _ = <ui::Box in={p} grow={1.0} />
+        daw_btn(p, "Rescan", fn() {
+          let _ = s.worker.send(mujica_synth::Cmd::EngineScanPlugins)
+          s.status_msg.set("Scanning VST3 / VST2 / SoundFont2 libraries...")
+        }, height=20.0, pad_x=6.0)
+      }} />
+      daw_hsep(col)
+
+      // Category Tabs: VST | SF2 | GM
+      let _ = <ui::Row in={col} height={28.0} pad_x={8.0} gap={4.0} align={.Middle} bg={c_panel} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "VST", fn() { s.library_tab.set(0) }, active_by=fn() { s.library_tab.get() == 0 }, accent_bg=c_inst_plugin_bg, accent_fg=c_inst_plugin, height=20.0, pad_x=8.0)
+        daw_btn(p, "SF2", fn() { s.library_tab.set(1) }, active_by=fn() { s.library_tab.get() == 1 }, accent_bg=c_inst_builtin_bg, accent_fg=c_inst_builtin, height=20.0, pad_x=8.0)
+        daw_btn(p, "GM", fn() { s.library_tab.set(2) }, active_by=fn() { s.library_tab.get() == 2 }, height=20.0, pad_x=8.0)
+      }} />
+      daw_hsep(col)
+
+      // Target Track indicator
+      let _ = <ui::Row in={col} height={24.0} pad_x={10.0} align={.Middle} bg={c_field} rigid>
+        <ui::Text
+          text_by={fn() {
+            let tr = s.selected_track()
+            "Target: \{tr.name}"
+          }}
+          size={10.0}
+          weight={500}
+          color={c_accent}
+        />
+      </ui::Row>
+      daw_hsep(col)
+
+      // Scrollable list of plugins / SoundFonts / GM patches
+      let _ = <ui::Box in={col} grow={1.0} fill clip>
+        <ui::Scroll>
+          <ui::Col pad={8.0} gap={6.0}>
+            // VST3 / VST2 list
+            <ui::Col gap={4.0} shown_by={fn() { s.library_tab.get() == 0 }}>
+              <ui::Text text="VST3 / VST2 INSTRUMENTS" size={9.0} weight={600} color={c_text_dim} />
+              <ui::Col gap={4.0} ref_view={fn(list_p : view::View) {
+                let plugs = s.plugins_list
+                let mut i = 0
+                while i < plugs.length() {
+                  let plug = plugs[i]
+                  let _ = <ui::Col
+                    in={list_p}
+                    pad_x={8.0}
+                    pad_y={6.0}
+                    gap={2.0}
+                    bg={c_head}
+                    radius={3.0}
+                    border_color={c_line}
+                    border_width={1.0}
+                    on_press={fn() { s.load_vst_on_selected(plug.name, plug.path) }}
+                    ref_view={fn(v : view::View) {
+                      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=plug.name))))
+                    }}
+                  >
+                    <ui::Row align={.Middle} gap={6.0}>
+                      <ui::Box width={6.0} height={6.0} radius={3.0} bg={c_inst_plugin} rigid />
+                      <ui::Text text={plug.name} size={11.0} weight={600} color={c_text} />
+                      <ui::Box grow={1.0} />
+                      <ui::Text text={plug.format} size={9.0} weight={600} color={c_inst_plugin} />
+                    </ui::Row>
+                    <ui::Text text="Out-of-process VST host" size={9.5} weight={400} color={c_text_dim} />
+                  </ui::Col>
+                  i += 1
+                }
+              }} />
+            </ui::Col>
+
+            // SoundFont2 list
+            <ui::Col gap={4.0} shown_by={fn() { s.library_tab.get() == 1 }}>
+              <ui::Text text="SOUNDFONT2 (.SF2) & BUILT-IN" size={9.0} weight={600} color={c_text_dim} />
+              <ui::Col gap={4.0} ref_view={fn(list_p : view::View) {
+                let sfs = s.soundfonts_list
+                let mut i = 0
+                while i < sfs.length() {
+                  let sf = sfs[i]
+                  let _ = <ui::Col
+                    in={list_p}
+                    pad_x={8.0}
+                    pad_y={6.0}
+                    gap={2.0}
+                    bg={c_head}
+                    radius={3.0}
+                    border_color={c_line}
+                    border_width={1.0}
+                    on_press={fn() { s.load_soundfont_on_selected(sf.name, sf.path) }}
+                    ref_view={fn(v : view::View) {
+                      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=sf.name))))
+                    }}
+                  >
+                    <ui::Row align={.Middle} gap={6.0}>
+                      <ui::Box width={6.0} height={6.0} radius={3.0} bg={c_inst_builtin} rigid />
+                      <ui::Text text={sf.name} size={11.0} weight={600} color={c_text} />
+                    </ui::Row>
+                    <ui::Text text={if sf.path == "" { "Zero-latency built-in piano" } else { sf.path }} size={9.5} weight={400} color={c_text_dim} />
+                  </ui::Col>
+                  i += 1
+                }
+              }} />
+            </ui::Col>
+
+            // General MIDI quick patches
+            <ui::Col gap={4.0} shown_by={fn() { s.library_tab.get() == 2 }}>
+              <ui::Text text="GENERAL MIDI PATCHES" size={9.0} weight={600} color={c_text_dim} />
+              <ui::Col gap={3.0} ref_view={fn(list_p : view::View) {
+                let programs : Array[Int] = [0, 1, 4, 6, 11, 19, 24, 32, 40, 48, 52, 56, 65, 73, 81, 89]
+                let mut i = 0
+                while i < programs.length() {
+                  let prog = programs[i]
+                  let name = mujica_midi::gm_program_name(0, prog)
+                  let _ = <ui::Row
+                    in={list_p}
+                    height={24.0}
+                    pad_x={8.0}
+                    align={.Middle}
+                    gap={6.0}
+                    bg={c_head}
+                    radius={2.0}
+                    border_color={c_line_row}
+                    border_width={1.0}
+                    on_press={fn() { s.load_gm_program_on_selected(prog) }}
+                    ref_view={fn(v : view::View) {
+                      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=name))))
+                    }}
+                  >
+                    <ui::Text text="\{prog}" size={9.5} weight={600} color={c_text_dim} />
+                    <ui::Text text={name} size={10.5} weight={500} color={c_text} />
+                  </ui::Row>
+                  i += 1
+                }
+              }} />
+            </ui::Col>
+          </ui::Col>
+        </ui::Scroll>
+      </ui::Box>
+    }} />
+    <ui::Box width={1.0} bg={c_line} rigid />
+  </ui::Row>
+}
+
+/// Interactive single vertical Channel Strip (used in Inspector dual strips & bottom Mixer).
+pub fn build_channel_strip(
+  parent : view::View,
+  s : DawState,
+  is_master : Bool,
+  fixed_track_id : Int, // -1 = follow selected track
+  width~ : Double = 111.0,
+) -> Unit {
+  let resolve_tid = fn() -> Int {
+    if is_master { -1 } else if fixed_track_id >= 0 { fixed_track_id } else { s.selected_track_id.get() }
+  }
+  let resolve_vol_01 = fn() -> Double {
+    if is_master {
+      s.master_vol.get().to_double() / 100.0
+    } else {
+      let tid = resolve_tid()
+      let proj = s.project_for_track(tid)
+      let mut i = 0
+      while i < proj.tracks.length() {
+        if proj.tracks[i].id == tid {
+          return proj.tracks[i].volume
+        }
+        i += 1
+      }
+      0.78
+    }
+  }
+  let resolve_peak = fn() -> Double {
+    if is_master { s.master_peak.get() } else { s.slot_peak(resolve_tid()) }
+  }
+  let resolve_muted = fn() -> Bool {
+    if is_master {
+      false
+    } else {
+      let tid = resolve_tid()
+      let proj = s.project_for_track(tid)
+      let mut i = 0
+      while i < proj.tracks.length() {
+        if proj.tracks[i].id == tid { return proj.tracks[i].muted }
+        i += 1
+      }
+      false
+    }
+  }
+  let resolve_solo = fn() -> Bool {
+    if is_master {
+      false
+    } else {
+      let tid = resolve_tid()
+      let proj = s.project_for_track(tid)
+      let mut i = 0
+      while i < proj.tracks.length() {
+        if proj.tracks[i].id == tid { return proj.tracks[i].solo }
+        i += 1
+      }
+      false
+    }
+  }
+
+  let _ = <ui::Col
+    in={parent}
+    width={width}
+    pad_x={5.0}
+    pad_y={6.0}
+    gap={4.0}
+    bg_by={fn() {
+      if is_master {
+        c_panel
+      } else if fixed_track_id < 0 || fixed_track_id == s.selected_track_id.get() {
+        c_strip_sel
+      } else {
+        c_panel
+      }
+    }}
+    border_color={c_line_row}
+    border_width={1.0}
+    clip
+    rigid
+    on_press={fn() {
+      if !is_master && fixed_track_id >= 0 {
+        s.selected_track_id.set(fixed_track_id)
+      }
+    }}
+  >
+    // Mini EQ thumbnail (GPU painted curve)
+    <ui::Box
+      height={22.0}
+      bg={c_field}
+      radius={2.0}
+      border_color={c_line}
+      border_width={1.0}
+      clip
+      rigid
+      ref_view={fn(cv : view::View) -> Unit {
+        let _ = cv.rects(view::Live::By(fn() {
+          let (cw, ch) = match cv.laid_size_told() {
+            Some(sz) => sz
+            None => cv.laid_size()
+          }
+          mujica_stage::build_mini_eq_rects(cw, ch)
+        }))
+        let _ = cv.lines(view::Live::By(fn() {
+          let (cw, ch) = match cv.laid_size_told() {
+            Some(sz) => sz
+            None => cv.laid_size()
+          }
+          mujica_stage::build_mini_eq_lines(cw, ch, !resolve_muted())
+        }))
+      }}
+    />
+
+    // Instrument / Output pill (green built-in, purple VST, neutral Stereo Out)
+    <ui::Box
+      height={20.0}
+      pad_x={5.0}
+      align={.Middle}
+      radius={2.0}
+      border_width={1.0}
+      border_color={c_line}
+      clip
+      bg_by={fn() {
+        if is_master {
+          c_field
+        } else if s.track_is_vst(resolve_tid()) {
+          c_inst_plugin_bg
+        } else {
+          c_inst_builtin_bg
+        }
+      }}
+      rigid
+      on_press={fn() {
+        if !is_master {
+          let tid = resolve_tid()
+          if s.track_is_vst(tid) {
+            let _ = s.worker.send(mujica_synth::Cmd::EngineOpenPluginEditor(tid))
+            s.status_msg.set("Opening VST editor window for Track \{tid + 1}...")
+          } else {
+            s.library_open.set(true)
+          }
+        }
+      }}
+    >
+      <ui::Text
+        text_by={fn() {
+          if is_master {
+            "Stereo Out"
+          } else {
+            s.track_inst_label(resolve_tid())
+          }
+        }}
+        size={9.5}
+        weight={600}
+        color_by={fn() {
+          if is_master {
+            c_text_sec
+          } else if s.track_is_vst(resolve_tid()) {
+            c_inst_plugin
+          } else {
+            c_inst_builtin
+          }
+        }}
+      />
+    </ui::Box>
+
+    // Audio FX / Sends subtle slot
+    <ui::Row height={16.0} pad_x={4.0} align={.Middle} bg={c_field} radius={2.0} rigid>
+      <ui::Text text={if is_master { "Limiter" } else { "Audio FX" }} size={8.5} weight={400} color={c_text_dim} />
+    </ui::Row>
+
+    // dB numeric readout + Pan label
+    <ui::Row height={17.0} gap={4.0} align={.Middle} rigid>
+      <ui::Box grow={1.0} height={16.0} center bg={c_field} radius={2.0} border_color={c_line} border_width={1.0}>
+        <ui::Text
+          text_by={fn() { format_db_from_01(resolve_vol_01()) }}
+          size={9.5}
+          weight={600}
+          color={c_text}
+        />
+      </ui::Box>
+      <ui::Box width={22.0} height={16.0} center bg={c_field} radius={2.0} border_color={c_line} border_width={1.0} rigid>
+        <ui::Text text="C" size={9.0} weight={500} color={c_text_sec} />
+      </ui::Box>
+    </ui::Row>
+
+    // GPU Vertical Sculpted Fader + L/R Segmented Peak Meter
+    <ui::Box
+      grow={1.0}
+      min_height={110.0}
+      clip
+      ref_view={fn(cv : view::View) -> Unit {
+        let _ = cv.rects(view::Live::By(fn() {
+          let (cw, ch) = match cv.laid_size_told() {
+            Some(sz) => sz
+            None => cv.laid_size()
+          }
+          let pk = resolve_peak()
+          mujica_stage::build_channel_fader_rects(cw, ch, resolve_vol_01(), pk, pk * 0.94, resolve_muted())
+        }))
+        let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+          match d.kind {
+            view::DragIs::Down | view::DragIs::Moved => {
+              let (_cw, ch) = cv.laid_size()
+              if ch > 10.0 {
+                let v01 = mujica_stage::hit_test_channel_fader(d.y, ch)
+                if is_master {
+                  s.set_master_volume((v01 * 100.0).round().to_int())
+                } else {
+                  let tid = if fixed_track_id >= 0 { fixed_track_id } else { s.selected_track_id.untracked() }
+                  s.set_track_volume_01(tid, v01)
+                }
+              }
+            }
+            _ => ()
+          }
+        })
+      }}
+    />
+
+    // M / S buttons (or Output label on Master)
+    <ui::Row height={20.0} gap={4.0} align={.Middle} rigid>
+      <ui::Box
+        grow={1.0}
+        height={19.0}
+        center
+        radius={2.0}
+        border_color={c_line}
+        border_width={1.0}
+        bg_by={fn() {
+          if is_master { c_field } else if resolve_muted() { c_mute_bg } else { c_field }
+        }}
+        on_press={fn() {
+          if !is_master {
+            let tid = if fixed_track_id >= 0 { fixed_track_id } else { s.selected_track_id.untracked() }
+            s.toggle_track_mute(tid)
+          }
+        }}
+      >
+        <ui::Text
+          text={if is_master { "OUT" } else { "M" }}
+          size={9.5}
+          weight={700}
+          color_by={fn() {
+            if is_master { c_text_dim } else if resolve_muted() { c_mute } else { c_text_sec }
+          }}
+        />
+      </ui::Box>
+
+      <ui::Box
+        grow={1.0}
+        height={19.0}
+        center
+        radius={2.0}
+        border_color={c_line}
+        border_width={1.0}
+        bg_by={fn() {
+          if is_master { c_field } else if resolve_solo() { c_solo_bg } else { c_field }
+        }}
+        on_press={fn() {
+          if !is_master {
+            let tid = if fixed_track_id >= 0 { fixed_track_id } else { s.selected_track_id.untracked() }
+            s.toggle_track_solo(tid)
+          }
+        }}
+      >
+        <ui::Text
+          text={if is_master { "0dB" } else { "S" }}
+          size={9.5}
+          weight={700}
+          color_by={fn() {
+            if is_master { c_text_dim } else if resolve_solo() { c_solo } else { c_text_sec }
+          }}
+        />
+      </ui::Box>
+    </ui::Row>
+
+    // Bottom Strip Name Plate with track accent stripe
+    <ui::Row height={20.0} pad_x={4.0} gap={5.0} align={.Middle} bg={c_head} radius={2.0} clip rigid>
+      <ui::Box
+        width={3.0}
+        height={12.0}
+        radius={1.0}
+        bg_by={fn() {
+          if is_master { c_accent } else { mujica_stage::daw_track_accent(resolve_tid()) }
+        }}
+        rigid
+      />
+      <ui::Text
+        text_by={fn() {
+          if is_master {
+            "Stereo Out"
+          } else {
+            let tid = resolve_tid()
+            let proj = s.project_for_track(tid)
+            let mut i = 0
+            while i < proj.tracks.length() {
+              if proj.tracks[i].id == tid { return proj.tracks[i].name }
+              i += 1
+            }
+            "Track 1"
+          }
+        }}
+        size={9.5}
+        weight={600}
+        color={c_text}
+      />
+    </ui::Row>
+  </ui::Col>
+}
+
+/// Left Logic Pro Inspector (236px wide, shown when `s.inspector_open` is true).
+pub fn build_inspector_drawer(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row in={parent} width={237.0} shown_by={fn() { s.inspector_open.get() }} rigid>
+    <ui::Col width={236.0} bg={c_panel} clip rigid ref_view={fn(col : view::View) {
+      // Region Section
+      let _ = <ui::Col in={col} pad_x={8.0} pad_y={7.0} gap={4.0} rigid ref_view={fn(p : view::View) {
+        let _ = <ui::Row in={p} align={.Middle}>
+          <ui::Text text="REGION" size={9.5} weight={700} color={c_text_sec} />
+          <ui::Box grow={1.0} />
+          <ui::Text
+            text_by={fn() {
+              let proj = s.project()
+              let rid = s.selected_region_id.get()
+              let mut i = 0
+              while i < proj.regions.length() {
+                if proj.regions[i].id == rid { return proj.regions[i].name }
+                i += 1
+              }
+              proj.title
+            }}
+            size={9.5}
+            weight={500}
+            color={c_text_dim}
+          />
+        </ui::Row>
+        daw_param_row(p, "Quantize", fn() { "1/\{s.grid_div.get() * 4} Note" }, on_press=fn() {
+          let cur = s.grid_div.untracked()
+          s.grid_div.set(if cur == 1 { 2 } else if cur == 2 { 4 } else { 1 })
+        })
+        daw_param_row(p, "Transpose", fn() {
+          let t = s.transpose_semis.get()
+          if t > 0 { "+\{t} st" } else { "\{t} st" }
+        }, on_press=fn() {
+          let next = s.transpose_semis.untracked() + 12
+          s.transpose_semis.set(if next > 12 { -12 } else { next })
+        })
+        daw_param_row(p, "Split", fn() { mujica_midi::pitch_name(s.split_pitch.get()) }, on_press=fn() {
+          let cur = s.split_pitch.untracked()
+          let next = if cur >= 64 { 55 } else { cur + 3 }
+          s.apply_edit(mujica_midi::set_project_split(s.project_val, next), "Hand split -> \{mujica_midi::pitch_name(next)}")
+        })
+      }} />
+
+      daw_hsep(col)
+
+      // Track Section + VST Editor / Library Controls
+      let _ = <ui::Col in={col} pad_x={8.0} pad_y={7.0} gap={4.0} rigid ref_view={fn(p : view::View) {
+        let _ = <ui::Row in={p} align={.Middle}>
+          <ui::Text text="TRACK" size={9.5} weight={700} color={c_text_sec} />
+          <ui::Box grow={1.0} />
+          <ui::Text
+            text_by={fn() {
+              let tr = s.selected_track()
+              "Ch \{tr.channel + 1}"
+            }}
+            size={9.5}
+            weight={500}
+            color={c_text_dim}
+          />
+        </ui::Row>
+        daw_param_row(p, "Instrument", fn() { s.track_inst_label(s.selected_track_id.get()) }, on_press=fn() {
+          s.library_open.set(true)
+        })
+        let _ = <ui::Row in={p} gap={5.0} rigid ref_view={fn(brow : view::View) {
+          daw_btn(
+            brow,
+            "Open Editor",
+            fn() {
+              let tid = s.selected_track_id.untracked()
+              let _ = s.worker.send(mujica_synth::Cmd::EngineOpenPluginEditor(tid))
+              s.status_msg.set("Requested VST plugin UI window for Track \{tid + 1}")
+            },
+            active_by=fn() { s.track_is_vst(s.selected_track_id.get()) },
+            accent_bg=c_inst_plugin_bg,
+            accent_fg=c_inst_plugin,
+            height=21.0,
+            pad_x=8.0,
+          )
+          daw_btn(
+            brow,
+            "Library",
+            fn() { s.library_open.set(!s.library_open.untracked()) },
+            height=21.0,
+            pad_x=8.0,
+          )
+        }} />
+      }} />
+
+      daw_hsep(col)
+
+      // Dual Vertical Channel Strips (Selected Track | Stereo Out)
+      let _ = <ui::Row in={col} grow={1.0} pad={4.0} gap={4.0} bg={c_void} ref_view={fn(p : view::View) {
+        build_channel_strip(p, s, false, -1, width=112.0)
+        build_channel_strip(p, s, true, -1, width=112.0)
+      }} />
+    }} />
+    <ui::Box width={1.0} bg={c_line} rigid />
+  </ui::Row>
+}

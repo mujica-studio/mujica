@@ -1,0 +1,698 @@
+// Center DAW Workspace Panes:
+// 1) Pane Header (28px): Segmented `Tracks | Perform` + Edit tool selector + Zoom & Tempo track toggle.
+// 2) Top Main Area:
+//    - `Tracks`: 214px Logic Pro Track Headers (aligned 1:1 to `tracks_row_h=54px` lanes with M/S,
+//      instrument badge, mini volume bar) + GPU `tracks_canvas` (ruler, bar grid, translucent regions,
+//      dense miniature note silhouettes, cyan playhead).
+//    - `Perform`: Secondary switcher for SeeMusic-grade GPU falling-notes stage + interactive 88-key piano.
+// 3) Docked Bottom Editor (305px, shortcut `E`, shown alongside Tracks):
+//    - Tab bar: `MIXER | PIANO ROLL | EVENT LIST | STEP SEQUENCER (planned) | SCORE (planned)`
+//    - `PIANO ROLL`: 152px local inspector (Time Quantize, Velocity, Grid, Color mode) + GPU `roll_canvas`
+//    - `MIXER`: Horizontal bank of vertical Channel Strips for every track + Stereo Out
+//    - `EVENT LIST`: High-density tabular MIDI event inspector (Position, Status, Ch, Pitch, Vel, Length)
+
+import "ui"
+import "view"
+import "mujica_midi"
+import "mujica_stage"
+import "mujica_synth"
+
+/// Top Pane Header (28px): `Tracks | Perform` switcher + tool toggles + zoom.
+pub fn build_pane_header(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row
+    in={parent}
+    height={28.0}
+    pad_x={10.0}
+    gap={8.0}
+    align={.Middle}
+    bg={c_chrome}
+    rigid
+    ref_view={fn(hdr : view::View) {
+      // Segmented `Tracks | Perform` switch
+      let _ = <ui::Row in={hdr} gap={2.0} pad={2.0} bg={c_field} radius={3.0} border_color={c_line} border_width={1.0} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "Tracks", fn() { s.main_view.set(0) }, active_by=fn() { s.main_view.get() == 0 }, height=19.0, pad_x=9.0)
+        daw_btn(p, "Perform", fn() { s.main_view.set(1) }, active_by=fn() { s.main_view.get() == 1 }, height=19.0, pad_x=9.0)
+      }} />
+
+      daw_vsep(hdr, h=14.0)
+
+      // Tracks tools (Pointer, Pencil, Scissors, Tempo Track)
+      let _ = <ui::Row in={hdr} gap={4.0} align={.Middle} shown_by={fn() { s.main_view.get() == 0 }} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "Pointer", fn() { s.tool_mode.set(0) }, active_by=fn() { s.tool_mode.get() == 0 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Pencil", fn() { s.tool_mode.set(1) }, active_by=fn() { s.tool_mode.get() == 1 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Scissors", fn() { s.tool_mode.set(2) }, active_by=fn() { s.tool_mode.get() == 2 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Tempo", fn() { s.show_tempo_track.set(!s.show_tempo_track.untracked()) }, active_by=fn() { s.show_tempo_track.get() }, height=20.0, pad_x=7.0)
+      }} />
+
+      // Perform theme pills when Perform view is active
+      let _ = <ui::Row in={hdr} gap={4.0} align={.Middle} shown_by={fn() { s.main_view.get() == 1 }} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "Obsidian", fn() { s.theme_idx.set(0) }, active_by=fn() { s.theme_idx.get() == 0 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Concert", fn() { s.theme_idx.set(1) }, active_by=fn() { s.theme_idx.get() == 1 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Ember", fn() { s.theme_idx.set(2) }, active_by=fn() { s.theme_idx.get() == 2 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Aurora", fn() { s.theme_idx.set(3) }, active_by=fn() { s.theme_idx.get() == 3 }, height=20.0, pad_x=7.0)
+      }} />
+
+      let _ = <ui::Box in={hdr} grow={1.0} />
+
+      // Right zoom controls
+      let _ = <ui::Row in={hdr} gap={4.0} align={.Middle} rigid ref_view={fn(p : view::View) {
+        let _ = <ui::Text
+          in={p}
+          text_by={fn() {
+            let z = (s.zoom_x.get() * 100.0).round().to_int()
+            "Zoom \{z}%"
+          }}
+          size={10.0}
+          weight={500}
+          color={c_text_dim}
+        />
+        daw_btn(p, "-", fn() { s.zoom_x.set(mujica_midi::clamp_f(s.zoom_x.untracked() / 1.25, 0.5, 4.0)) }, height=20.0, pad_x=6.0)
+        daw_btn(p, "+", fn() { s.zoom_x.set(mujica_midi::clamp_f(s.zoom_x.untracked() * 1.25, 0.5, 4.0)) }, height=20.0, pad_x=6.0)
+      }} />
+    }}
+  />
+}
+
+/// Top Tracks Arrangement Area: 214px Track Headers aligned 1:1 with `54px` GPU Tracks lanes.
+pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row in={parent} grow={1.0} shown_by={fn() { s.main_view.get() == 0 }} bg={c_lane} clip>
+    // Left 214px Track Headers column
+    <ui::Col width={214.0} bg={c_head} clip rigid>
+      // Header top bar aligned with Tracks ruler (26px)
+      <ui::Row height={mujica_stage::tracks_ruler_h} pad_x={8.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(p : view::View) {
+        let _ = <ui::Text in={p} text="TRACKS" size={9.5} weight={700} color={c_text_dim} />
+        let _ = <ui::Box in={p} grow={1.0} />
+        daw_btn(p, "+", fn() { s.add_new_track() }, height=18.0, pad_x=6.0)
+      }} />
+
+      // Tempo track header spacer when tempo track is toggled on (24px)
+      <ui::Row
+        height={mujica_stage::tracks_tempo_h}
+        pad_x={8.0}
+        align={.Middle}
+        bg={c_panel}
+        shown_by={fn() { s.show_tempo_track.get() }}
+        rigid
+      >
+        <ui::Text text="Tempo" size={10.0} weight={600} color={c_accent} />
+        <ui::Box grow={1.0} />
+        <ui::Text text_by={fn() { "\{s.bpm_val.get().round().to_int()} BPM" }} size={10.0} weight={500} color={c_text_sec} />
+      </ui::Row>
+
+      // Track header rows (each exactly 54px tall to match `tracks_row_h`)
+      <ui::Col grow={1.0} ref_view={fn(list_p : view::View) {
+        let max_slots = 6
+        let mut idx = 0
+        while idx < max_slots {
+          let slot = idx
+          let _ = <ui::Row
+            in={list_p}
+            height={mujica_stage::tracks_row_h}
+            shown_by={fn() { slot < s.project_for_track(slot).tracks.length() }}
+            bg_by={fn() {
+              let proj = s.project_for_track(slot)
+              if slot < proj.tracks.length() && proj.tracks[slot].id == s.selected_track_id.get() {
+                c_head_sel
+              } else {
+                c_head
+              }
+            }}
+            border_color={c_line_row}
+            border_width={1.0}
+            clip
+            rigid
+            on_press={fn() {
+              let proj = s.project_untracked()
+              if slot < proj.tracks.length() {
+                s.selected_track_id.set(proj.tracks[slot].id)
+              }
+            }}
+          >
+            // 3px Track Accent Color Stripe
+            <ui::Box width={3.0} bg={mujica_stage::daw_track_accent(slot)} rigid />
+            <ui::Col grow={1.0} pad_x={8.0} pad_y={5.0} gap={4.0}>
+              // Top line: Track Index + Track Name + Instrument pill
+              <ui::Row align={.Middle} gap={5.0} clip rigid>
+                <ui::Text text="\{slot + 1}" size={9.5} weight={600} color={c_text_dim} />
+                <ui::Text
+                  text_by={fn() {
+                    let proj = s.project_for_track(slot)
+                    if slot < proj.tracks.length() { proj.tracks[slot].name } else { "" }
+                  }}
+                  size={11.0}
+                  weight={600}
+                  color={c_text}
+                />
+                <ui::Box grow={1.0} />
+                <ui::Box
+                  height={16.0}
+                  width={76.0}
+                  pad_x={5.0}
+                  align={.Middle}
+                  radius={2.0}
+                  clip
+                  bg_by={fn() {
+                    if s.track_is_vst(slot) { c_inst_plugin_bg } else { c_inst_builtin_bg }
+                  }}
+                  rigid
+                >
+                  <ui::Text
+                    text_by={fn() { s.track_inst_label(slot) }}
+                    size={8.5}
+                    weight={600}
+                    color_by={fn() {
+                      if s.track_is_vst(slot) { c_inst_plugin } else { c_inst_builtin }
+                    }}
+                  />
+                </ui::Box>
+              </ui::Row>
+
+              // Bottom line: M / S buttons + inline horizontal mini level bar
+              <ui::Row align={.Middle} gap={4.0} rigid>
+                <ui::Box
+                  width={20.0}
+                  height={17.0}
+                  center
+                  radius={2.0}
+                  border_color={c_line}
+                  border_width={1.0}
+                  bg_by={fn() {
+                    let proj = s.project_for_track(slot)
+                    if slot < proj.tracks.length() && proj.tracks[slot].muted { c_mute_bg } else { c_field }
+                  }}
+                  rigid
+                  on_press={fn() {
+                    let proj = s.project_untracked()
+                    if slot < proj.tracks.length() { s.toggle_track_mute(proj.tracks[slot].id) }
+                  }}
+                >
+                  <ui::Text
+                    text="M"
+                    size={9.0}
+                    weight={700}
+                    color_by={fn() {
+                      let proj = s.project_for_track(slot)
+                      if slot < proj.tracks.length() && proj.tracks[slot].muted { c_mute } else { c_text_sec }
+                    }}
+                  />
+                </ui::Box>
+                <ui::Box
+                  width={20.0}
+                  height={17.0}
+                  center
+                  radius={2.0}
+                  border_color={c_line}
+                  border_width={1.0}
+                  bg_by={fn() {
+                    let proj = s.project_for_track(slot)
+                    if slot < proj.tracks.length() && proj.tracks[slot].solo { c_solo_bg } else { c_field }
+                  }}
+                  rigid
+                  on_press={fn() {
+                    let proj = s.project_untracked()
+                    if slot < proj.tracks.length() { s.toggle_track_solo(proj.tracks[slot].id) }
+                  }}
+                >
+                  <ui::Text
+                    text="S"
+                    size={9.0}
+                    weight={700}
+                    color_by={fn() {
+                      let proj = s.project_for_track(slot)
+                      if slot < proj.tracks.length() && proj.tracks[slot].solo { c_solo } else { c_text_sec }
+                    }}
+                  />
+                </ui::Box>
+
+                // Mini horizontal volume bar
+                <ui::Box grow={1.0} height={5.0} bg={c_field} radius={2.0} border_color={c_line} border_width={1.0} clip>
+                  <ui::Box
+                    height={3.0}
+                    width_by={fn() {
+                      let proj = s.project_for_track(slot)
+                      let vol = if slot < proj.tracks.length() { proj.tracks[slot].volume } else { 0.8 }
+                      Some(mujica_midi::clamp_f(vol * 96.0, 2.0, 96.0))
+                    }}
+                    bg={c_accent}
+                  />
+                </ui::Box>
+              </ui::Row>
+            </ui::Col>
+          </ui::Row>
+          idx += 1
+        }
+      }} />
+    </ui::Col>
+
+    <ui::Box width={1.0} bg={c_line} rigid />
+
+    // Right GPU Tracks Timeline Canvas (aligned 1:1 with Track Headers)
+    <ui::Box
+      grow={1.0}
+      fill
+      clip
+      bg={c_lane}
+      ref_view={fn(cv : view::View) -> Unit {
+        let make_params = fn(tracked : Bool) -> mujica_stage::TracksRenderParams {
+          let proj = if tracked { s.project() } else { s.project_untracked() }
+          mujica_stage::TracksRenderParams::{
+            project: proj,
+            theme: mujica_midi::theme_from_index(if tracked { s.theme_idx.get() } else { s.theme_idx.untracked() }),
+            pos_secs: if tracked { s.pos_secs.get() } else { s.pos_secs.untracked() },
+            selected_track_id: if tracked { s.selected_track_id.get() } else { s.selected_track_id.untracked() },
+            selected_region_id: if tracked { s.selected_region_id.get() } else { s.selected_region_id.untracked() },
+            zoom_x: if tracked { s.zoom_x.get() } else { s.zoom_x.untracked() },
+            scroll_beats: if tracked { s.scroll_beats.get() } else { s.scroll_beats.untracked() },
+            show_tempo_track: if tracked { s.show_tempo_track.get() } else { s.show_tempo_track.untracked() },
+            cycle_enabled: if tracked { s.loop_enabled.get() } else { s.loop_enabled.untracked() },
+          }
+        }
+        let _ = cv.rects(view::Live::By(fn() {
+          let (cw, ch) = match cv.laid_size_told() {
+            Some(sz) => sz
+            None => cv.laid_size()
+          }
+          mujica_stage::build_tracks_rects(cw, ch, make_params(true))
+        }))
+        let _ = cv.lines(view::Live::By(fn() {
+          let (cw, ch) = match cv.laid_size_told() {
+            Some(sz) => sz
+            None => cv.laid_size()
+          }
+          mujica_stage::build_tracks_lines(cw, ch, make_params(true))
+        }))
+        let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+          match d.kind {
+            view::DragIs::Down | view::DragIs::Moved => {
+              let (cw, ch) = cv.laid_size()
+              let params = make_params(false)
+              let proj = params.project
+              let (kind, a, b) = mujica_stage::tracks_hit_test(d.x, d.y, cw, ch, params)
+              if kind == 0 {
+                s.seek_to_tick(a)
+              } else if kind == 1 {
+                s.selected_region_id.set(a)
+                s.selected_track_id.set(b)
+              } else if kind == 2 {
+                s.selected_track_id.set(b)
+                s.seek_to_tick(a)
+              } else if kind == 3 {
+                let next = mujica_midi::upsert_tempo_point(proj, a, b.to_double())
+                s.apply_edit(next, "Tempo Map: \{b} BPM")
+              }
+            }
+            _ => ()
+          }
+        })
+      }}
+    />
+  </ui::Row>
+}
+
+/// Secondary Perform View (SeeMusic-grade GPU Waterfall + 88-Key Piano inside DAW shell).
+pub fn build_perform_area(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    grow={1.0}
+    fill
+    clip
+    bg={0x05070EFFL}
+    shown_by={fn() { s.main_view.get() == 1 }}
+    ref_view={fn(cv : view::View) -> Unit {
+      let make_params = fn() -> mujica_stage::StageRenderParams {
+        let proj = s.project()
+        let _ = s.live_ver.get()
+        mujica_stage::StageRenderParams::{
+          project: proj,
+          theme: mujica_midi::theme_from_index(s.theme_idx.get()),
+          aspect: mujica_midi::aspect_from_index(s.aspect_idx.get()),
+          enforce_aspect: false,
+          color_mode: mujica_midi::VisualColorMode::ByHand,
+          pos_secs: s.pos_secs.get(),
+          bloom: s.bloom_level.get(),
+          glow: s.glow_level.get(),
+          particles: s.particles_level.get(),
+          lookahead_secs: 3.0,
+          show_sustain_wash: s.show_sustain_wash.get(),
+          live_notes: s.live_notes,
+          live_sustain: s.live_sustain.get(),
+          is_recording: s.recording.get(),
+          now_secs: s.frame_clock,
+        }
+      }
+      let _ = cv.rects(view::Live::By(fn() {
+        let (cw, ch) = match cv.laid_size_told() {
+          Some(sz) => sz
+          None => cv.laid_size()
+        }
+        mujica_stage::build_stage_rects(cw, ch, make_params())
+      }))
+      let _ = cv.lines(view::Live::By(fn() {
+        let (cw, ch) = match cv.laid_size_told() {
+          Some(sz) => sz
+          None => cv.laid_size()
+        }
+        mujica_stage::build_stage_lines(cw, ch, make_params())
+      }))
+      let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+        let (cw, ch) = cv.laid_size()
+        if cw < 10.0 || ch < 10.0 { return }
+        let aspect = mujica_midi::aspect_from_index(s.aspect_idx.untracked())
+        match d.kind {
+          view::DragIs::Down => {
+            match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
+              Some(pitch) => {
+                s.dragging_keybed = true
+                s.last_gliss_pitch = pitch
+                s.press_live_key(pitch, 102)
+              }
+              None => {
+                s.dragging_keybed = false
+                let dur = mujica_midi::project_duration_secs(s.project_untracked())
+                s.pos_secs.set(mujica_midi::clamp_f(d.x / cw, 0.0, 1.0) * dur)
+              }
+            }
+          }
+          view::DragIs::Moved => {
+            if s.dragging_keybed {
+              match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
+                Some(pitch) => {
+                  if pitch != s.last_gliss_pitch {
+                    if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
+                    s.last_gliss_pitch = pitch
+                    s.press_live_key(pitch, 98)
+                  }
+                }
+                None => ()
+              }
+            }
+          }
+          view::DragIs::Up | view::DragIs::Off => {
+            if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
+            s.last_gliss_pitch = -1
+            s.dragging_keybed = false
+          }
+        }
+      })
+    }}
+  />
+}
+
+/// Docked Bottom Editor Pane (`305px`, shown when `s.editor_open` is true & in Tracks view).
+pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Col
+    in={parent}
+    height_by={fn() { Some(s.editor_height.get()) }}
+    shown_by={fn() { s.editor_open.get() && s.main_view.get() == 0 }}
+    bg={c_panel}
+    rigid
+    clip
+  >
+    // 4px horizontal splitter hairline
+    <ui::Box height={4.0} bg={c_chrome} border_color={c_line} border_width={1.0} rigid />
+
+    // Editor Tab Bar (28px): MIXER | PIANO ROLL | EVENT LIST | STEP SEQUENCER (planned) | SCORE (planned)
+    <ui::Row height={28.0} pad_x={10.0} gap={4.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(bar : view::View) {
+      daw_btn(bar, "MIXER", fn() { s.editor_tab.set(0) }, active_by=fn() { s.editor_tab.get() == 0 }, height=20.0, pad_x=8.0)
+      daw_btn(bar, "PIANO ROLL", fn() { s.editor_tab.set(1) }, active_by=fn() { s.editor_tab.get() == 1 }, height=20.0, pad_x=8.0)
+      daw_btn(bar, "EVENT LIST", fn() { s.editor_tab.set(2) }, active_by=fn() { s.editor_tab.get() == 2 }, height=20.0, pad_x=8.0)
+      daw_btn(bar, "STEP SEQUENCER", fn() { () }, height=20.0, pad_x=8.0, disabled=true)
+      daw_btn(bar, "SCORE", fn() { () }, height=20.0, pad_x=8.0, disabled=true)
+
+      let _ = <ui::Box in={bar} grow={1.0} />
+
+      // Quick actions right side of Editor Tab Bar
+      let _ = <ui::Row in={bar} gap={4.0} align={.Middle} shown_by={fn() { s.editor_tab.get() == 1 }} rigid ref_view={fn(p : view::View) {
+        let _ = <ui::Text in={p} text="Color:" size={10.0} weight={500} color={c_text_dim} />
+        daw_btn(p, "Velocity", fn() { s.roll_color_mode.set(0) }, active_by=fn() { s.roll_color_mode.get() == 0 }, height=19.0, pad_x=6.0)
+        daw_btn(p, "Track", fn() { s.roll_color_mode.set(1) }, active_by=fn() { s.roll_color_mode.get() == 1 }, height=19.0, pad_x=6.0)
+      }} />
+    }} />
+
+    <ui::Box height={1.0} bg={c_line} rigid />
+
+    // TAB 0: MIXER (All track vertical channel strips + Stereo Out)
+    <ui::Row grow={1.0} pad={6.0} gap={5.0} bg={c_void} shown_by={fn() { s.editor_tab.get() == 0 }} ref_view={fn(row_p : view::View) {
+      let mut slot = 0
+      while slot < 6 {
+        let idx = slot
+        let _ = <ui::Box in={row_p} width={106.0} shown_by={fn() { idx < s.project_for_track(idx).tracks.length() }} rigid ref_view={fn(p : view::View) {
+          build_channel_strip(p, s, false, idx, width=106.0)
+        }} />
+        slot += 1
+      }
+      let _ = <ui::Box in={row_p} grow={1.0} />
+      build_channel_strip(row_p, s, true, -1, width=116.0)
+    }} />
+
+    // TAB 1: PIANO ROLL (152px local inspector + GPU Piano Roll with Velocity Lollipops & CC64)
+    <ui::Row grow={1.0} bg={c_lane} shown_by={fn() { s.editor_tab.get() == 1 }} clip>
+      // 152px Local Piano Roll Inspector (matching Surf `docs/app.png`)
+      <ui::Col width={152.0} pad={8.0} gap={6.0} bg={c_panel} rigid ref_view={fn(col : view::View) {
+        let _ = <ui::Text in={col} text="TIME QUANTIZE" size={9.0} weight={700} color={c_text_dim} />
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "1/4", fn() { s.grid_div.set(1) }, active_by=fn() { s.grid_div.get() == 1 }, height=20.0, pad_x=6.0)
+          daw_btn(p, "1/8", fn() { s.grid_div.set(2) }, active_by=fn() { s.grid_div.get() == 2 }, height=20.0, pad_x=6.0)
+          daw_btn(p, "1/16", fn() { s.grid_div.set(4) }, active_by=fn() { s.grid_div.get() == 4 }, height=20.0, pad_x=6.0)
+        }} />
+        daw_btn(col, "Apply Quantize", fn() { s.quantize_selected() }, height=22.0, pad_x=8.0)
+
+        daw_hsep(col)
+
+        let _ = <ui::Text in={col} text="SELECTED NOTE" size={9.0} weight={700} color={c_text_dim} />
+        let _ = <ui::Text
+          in={col}
+          text_by={fn() {
+            let proj = s.project()
+            let nid = s.selected_note_id.get()
+            let mut i = 0
+            while i < proj.notes.length() {
+              if proj.notes[i].id == nid {
+                let n = proj.notes[i]
+                return "\{mujica_midi::pitch_name(n.pitch)} · vel \{n.velocity}"
+              }
+              i += 1
+            }
+            "Click note to inspect"
+          }}
+          size={10.5}
+          weight={600}
+          color={c_accent}
+        />
+        let _ = <ui::Row in={col} gap={4.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "Vel -10", fn() {
+            let nid = s.selected_note_id.untracked()
+            let proj = s.project_val
+            let mut i = 0
+            while i < proj.notes.length() {
+              if proj.notes[i].id == nid {
+                let nv = mujica_midi::clamp_int(proj.notes[i].velocity - 10, 1, 127)
+                s.apply_edit(mujica_midi::set_notes_velocity(proj, [nid], nv), "Note velocity -> \{nv}")
+                return
+              }
+              i += 1
+            }
+          }, height=20.0, pad_x=6.0)
+          daw_btn(p, "Vel +10", fn() {
+            let nid = s.selected_note_id.untracked()
+            let proj = s.project_val
+            let mut i = 0
+            while i < proj.notes.length() {
+              if proj.notes[i].id == nid {
+                let nv = mujica_midi::clamp_int(proj.notes[i].velocity + 10, 1, 127)
+                s.apply_edit(mujica_midi::set_notes_velocity(proj, [nid], nv), "Note velocity -> \{nv}")
+                return
+              }
+              i += 1
+            }
+          }, height=20.0, pad_x=6.0)
+        }} />
+        daw_btn(col, "Delete Note", fn() {
+          let nid = s.selected_note_id.untracked()
+          if nid >= 0 {
+            s.apply_edit(mujica_midi::delete_note_by_id(s.project_val, nid), "Deleted note #\{nid}")
+            s.selected_note_id.set(-1)
+          }
+        }, height=20.0, pad_x=6.0)
+
+        let _ = <ui::Box in={col} grow={1.0} />
+        let _ = <ui::Text in={col} text="Pencil: click grid to add" size={9.0} weight={400} color={c_text_dim} />
+      }} />
+
+      <ui::Box width={1.0} bg={c_line} rigid />
+
+      // GPU Piano Roll Canvas (56px vertical keyboard + Logic velocity notes + lollipop velocity + CC64)
+      <ui::Box
+        grow={1.0}
+        fill
+        clip
+        bg={c_lane}
+        ref_view={fn(cv : view::View) -> Unit {
+          let make_params = fn(tracked : Bool) -> mujica_stage::RollRenderParams {
+            let proj = if tracked { s.project() } else { s.project_untracked() }
+            let cm = if (if tracked { s.roll_color_mode.get() } else { s.roll_color_mode.untracked() }) == 0 {
+              mujica_midi::VisualColorMode::ByVelocity
+            } else {
+              mujica_midi::VisualColorMode::ByTrack
+            }
+            mujica_stage::RollRenderParams::{
+              project: proj,
+              theme: mujica_midi::theme_from_index(if tracked { s.theme_idx.get() } else { s.theme_idx.untracked() }),
+              color_mode: cm,
+              pos_secs: if tracked { s.pos_secs.get() } else { s.pos_secs.untracked() },
+              selected_note_id: if tracked { s.selected_note_id.get() } else { s.selected_note_id.untracked() },
+              selected_note_ids: [],
+              zoom_x: if tracked { s.zoom_x.get() } else { s.zoom_x.untracked() },
+              scroll_beats: if tracked { s.scroll_beats.get() } else { s.scroll_beats.untracked() },
+              grid_div: if tracked { s.grid_div.get() } else { s.grid_div.untracked() },
+              filter_track_id: -1,
+            }
+          }
+          let _ = cv.rects(view::Live::By(fn() {
+            let (cw, ch) = match cv.laid_size_told() {
+              Some(sz) => sz
+              None => cv.laid_size()
+            }
+            mujica_stage::build_roll_rects(cw, ch, make_params(true))
+          }))
+          let _ = cv.lines(view::Live::By(fn() {
+            let (cw, ch) = match cv.laid_size_told() {
+              Some(sz) => sz
+              None => cv.laid_size()
+            }
+            mujica_stage::build_roll_lines(cw, ch, make_params(true))
+          }))
+          let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+            match d.kind {
+              view::DragIs::Down => {
+                let (cw, ch) = cv.laid_size()
+                let params = make_params(false)
+                let proj = params.project
+                let (kind, a, b) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
+                if kind == 0 {
+                  s.seek_to_tick(a)
+                } else if kind == 1 || kind == 3 {
+                  s.selected_note_id.set(a)
+                  s.press_live_key(b, 92)
+                } else if kind == 2 {
+                  if s.tool_mode.untracked() == 1 {
+                    let div = if params.grid_div > 0 { params.grid_div } else { 4 }
+                    let dur = proj.ppq / div
+                    let next = mujica_midi::add_note_to_project(proj, b, a, if dur > 0 { dur } else { 240 }, 96, s.selected_track_id.untracked())
+                    s.apply_edit(next, "Added \{mujica_midi::pitch_name(b)}")
+                    s.press_live_key(b, 96)
+                  } else {
+                    s.seek_to_tick(a)
+                  }
+                } else if kind == 4 {
+                  s.selected_note_id.set(a)
+                  s.apply_edit(mujica_midi::set_notes_velocity(proj, [a], b), "Velocity -> \{b}")
+                } else if kind == 5 {
+                  s.apply_edit(mujica_midi::set_sustain_point(proj, a, b, s.selected_track_id.untracked()), "CC64 Sustain -> \{b}")
+                }
+              }
+              _ => ()
+            }
+          })
+        }}
+      />
+    </ui::Row>
+
+    // TAB 2: EVENT LIST (High-density MIDI tabular inspector)
+    <ui::Col grow={1.0} bg={c_lane} shown_by={fn() { s.editor_tab.get() == 2 }} clip>
+      // Table Header
+      <ui::Row height={24.0} pad_x={10.0} gap={10.0} align={.Middle} bg={c_head} rigid>
+        <ui::Box width={96.0} rigid><ui::Text text="POSITION" size={9.5} weight={700} color={c_text_dim} /></ui::Box>
+        <ui::Box width={68.0} rigid><ui::Text text="STATUS" size={9.5} weight={700} color={c_text_dim} /></ui::Box>
+        <ui::Box width={40.0} rigid><ui::Text text="CH" size={9.5} weight={700} color={c_text_dim} /></ui::Box>
+        <ui::Box width={64.0} rigid><ui::Text text="PITCH" size={9.5} weight={700} color={c_text_dim} /></ui::Box>
+        <ui::Box width={54.0} rigid><ui::Text text="VEL" size={9.5} weight={700} color={c_text_dim} /></ui::Box>
+        <ui::Box width={74.0} rigid><ui::Text text="LENGTH" size={9.5} weight={700} color={c_text_dim} /></ui::Box>
+        <ui::Text text="TRACK" size={9.5} weight={700} color={c_text_dim} />
+      </ui::Row>
+      <ui::Box height={1.0} bg={c_line} rigid />
+
+      <ui::Box grow={1.0} fill clip>
+        <ui::Scroll>
+          <ui::Col ref_view={fn(list_p : view::View) {
+            let max_rows = 24
+            let mut r = 0
+            while r < max_rows {
+              let row_idx = r
+              let _ = <ui::Row
+                in={list_p}
+                height={22.0}
+                pad_x={10.0}
+                gap={10.0}
+                align={.Middle}
+                shown_by={fn() { row_idx < s.project_for_event(row_idx).notes.length() }}
+                bg_by={fn() {
+                  let proj = s.project_for_event(row_idx)
+                  if row_idx < proj.notes.length() && proj.notes[row_idx].id == s.selected_note_id.get() {
+                    c_accent_bg
+                  } else if row_idx % 2 == 0 {
+                    c_lane
+                  } else {
+                    c_panel
+                  }
+                }}
+                rigid
+                on_press={fn() {
+                  let proj = s.project_untracked()
+                  if row_idx < proj.notes.length() {
+                    let n = proj.notes[row_idx]
+                    s.selected_note_id.set(n.id)
+                    s.seek_to_tick(n.start_tick)
+                    s.press_live_key(n.pitch, n.velocity)
+                  }
+                }}
+              >
+                  <ui::Box width={96.0} rigid>
+                    <ui::Text text_by={fn() {
+                      let proj = s.project_for_event(row_idx)
+                      if row_idx < proj.notes.length() { mujica_midi::format_bar_beat(proj, proj.notes[row_idx].start_tick) } else { "" }
+                    }} size={10.5} weight={500} color={c_text} />
+                  </ui::Box>
+                  <ui::Box width={68.0} rigid>
+                    <ui::Text text="Note" size={10.5} weight={500} color={c_accent} />
+                  </ui::Box>
+                  <ui::Box width={40.0} rigid>
+                    <ui::Text text_by={fn() {
+                      let proj = s.project_for_event(row_idx)
+                      if row_idx < proj.notes.length() { "\{proj.notes[row_idx].channel + 1}" } else { "" }
+                    }} size={10.5} weight={400} color={c_text_sec} />
+                  </ui::Box>
+                  <ui::Box width={64.0} rigid>
+                    <ui::Text text_by={fn() {
+                      let proj = s.project_for_event(row_idx)
+                      if row_idx < proj.notes.length() { mujica_midi::pitch_name(proj.notes[row_idx].pitch) } else { "" }
+                    }} size={10.5} weight={600} color={c_text} />
+                  </ui::Box>
+                  <ui::Box width={54.0} rigid>
+                    <ui::Text text_by={fn() {
+                      let proj = s.project_for_event(row_idx)
+                      if row_idx < proj.notes.length() { "\{proj.notes[row_idx].velocity}" } else { "" }
+                    }} size={10.5} weight={500} color={c_text_sec} />
+                  </ui::Box>
+                  <ui::Box width={74.0} rigid>
+                    <ui::Text text_by={fn() {
+                      let proj = s.project_for_event(row_idx)
+                      if row_idx < proj.notes.length() { "\{proj.notes[row_idx].duration_ticks} tk" } else { "" }
+                    }} size={10.5} weight={400} color={c_text_dim} />
+                  </ui::Box>
+                  <ui::Text text_by={fn() {
+                    let proj = s.project_for_event(row_idx)
+                    if row_idx < proj.notes.length() {
+                      let tid = proj.notes[row_idx].track
+                      if tid >= 0 && tid < proj.tracks.length() { proj.tracks[tid].name } else { "Track" }
+                    } else { "" }
+                  }} size={10.5} weight={400} color={c_text_sec} />
+                </ui::Row>
+                r += 1
+              }
+            }} />
+        </ui::Scroll>
+      </ui::Box>
+    </ui::Col>
+  </ui::Col>
+}

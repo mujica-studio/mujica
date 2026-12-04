@@ -1,9 +1,8 @@
-// Browser WebGL2 + WebAssembly entry point for Mujica Studio.
+// Browser WebGL2 + WebAssembly entry point for Mujica Studio v0.3.0 DAW.
 // Bridges audio NoteOn/NoteOff/Sustain events to the browser Web Audio synthesizer
 // via `mujica_synth::handle_cmd_web` (`__MUJICA_AUDIO__:*`).
 
 import "host_web"
-import "lg"
 import "mujica_midi"
 import "mujica_synth"
 import "mujica_ui"
@@ -25,34 +24,39 @@ fn parse_theme_env() -> mujica_midi::StageTheme {
   else { mujica_midi::StageTheme::Obsidian }
 }
 
-fn parse_mode_env() -> mujica_midi::StudioMode {
-  let m = ui::env("mode")
-  if m == "tracks" || m == "arrange" { mujica_midi::StudioMode::Tracks }
-  else if m == "roll" || m == "editor" { mujica_midi::StudioMode::Roll }
-  else if m == "mixer" { mujica_midi::StudioMode::Mixer }
-  else if m == "events" { mujica_midi::StudioMode::Events }
-  else { mujica_midi::StudioMode::Perform }
+fn parse_main_view_env() -> Int {
+  let m = ui::env("view")
+  if m == "perform" { 1 } else { 0 }
+}
+
+fn parse_editor_tab_env() -> Int {
+  let e = ui::env("editor")
+  if e == "mixer" { 0 }
+  else if e == "events" { 2 }
+  else { 1 }
 }
 
 fn main() -> Unit {
   host_web::install()
-  lg::set_dark(Some(true))
   view::faults_stop.v = false
   let cfg = mujica_ui::StudioConfig::{
     initial_demo: parse_demo_env(),
     initial_theme: parse_theme_env(),
-    initial_mode: parse_mode_env(),
+    initial_main_view: parse_main_view_env(),
+    initial_editor_tab: parse_editor_tab_env(),
     initial_pos_secs: 0.0,
     initial_inspector_open: ui::env("inspector") != "0",
     initial_library_open: ui::env("lib") == "1",
+    initial_editor_open: ui::env("dock") != "0",
     initial_playing: false,
+    demo_vst_slot0: "",
   }
   ui::run(
-    "Mujica Studio · Liquid Glass Piano Stage",
+    "Mujica Studio — Digital Audio Workstation",
     fn(root : view::View) -> Unit {
       let worker = ui::Worker::inline(mujica_synth::handle_cmd_web)
       mujica_ui::build_view(root, worker, config=cfg)
     },
-    theme=lg::ui_theme,
+    theme=mujica_ui::daw_theme,
   )
 }

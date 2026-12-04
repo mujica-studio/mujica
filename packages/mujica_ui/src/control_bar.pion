@@ -1,0 +1,277 @@
+// Top Control Bar (48px) + Secondary Toolbar (30px) + Bottom Status Bar (24px)
+// matching Surf's Logic Pro flat Slate Dark chrome (`docs/app.png`).
+
+import "ui"
+import "view"
+import "mujica_midi"
+import "mujica_synth"
+
+fn format_bbdt(proj : mujica_midi::Project, secs : Double) -> String {
+  let ppq = if proj.ppq > 0 { proj.ppq } else { 480 }
+  let tick = mujica_midi::project_secs_to_tick(proj, secs)
+  let safe = if tick < 0 { 0 } else { tick }
+  let beats_per_bar = if proj.time_sig_num > 0 { proj.time_sig_num } else { 4 }
+  let bar_ticks = ppq * beats_per_bar
+  let bar = safe / bar_ticks + 1
+  let rem_bar = safe % bar_ticks
+  let beat = rem_bar / ppq + 1
+  let rem_beat = rem_bar % ppq
+  let div_ticks = if ppq >= 4 { ppq / 4 } else { 120 }
+  let div = rem_beat / div_ticks + 1
+  let sub = rem_beat % div_ticks
+  let sub_s = if sub < 10 { "0\{sub}" } else { "\{sub}" }
+  "\{bar}  \{beat}  \{div}  \{sub_s}"
+}
+
+fn format_hms_ms(secs : Double) -> String {
+  let total_ms = if secs < 0.0 { 0 } else { (secs * 1000.0).round().to_int() }
+  let ms = total_ms % 1000
+  let total_s = total_ms / 1000
+  let s = total_s % 60
+  let m = (total_s / 60) % 60
+  let h = total_s / 3600
+  let hh = if h < 10 { "0\{h}" } else { "\{h}" }
+  let mm = if m < 10 { "0\{m}" } else { "\{m}" }
+  let ss = if s < 10 { "0\{s}" } else { "\{s}" }
+  let mss = if ms < 10 { "00\{ms}" } else if ms < 100 { "0\{ms}" } else { "\{ms}" }
+  "\{hh}:\{mm}:\{ss}.\{mss}"
+}
+
+/// Top Logic Pro–style Control Bar (46px tall):
+/// Left panel toggles | Transport | Slate LCD (Bar/Beat/Time/Tempo/Sig) | Count-in/Metro/Out | Right toggles.
+pub fn build_control_bar(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row
+    in={parent}
+    height={46.0}
+    pad_x={10.0}
+    gap={8.0}
+    align={.Middle}
+    bg={c_chrome}
+    rigid
+    ref_view={fn(bar : view::View) {
+      // Left workspace drawer toggles (Library Y, Inspector I, Editor E)
+      let _ = <ui::Row in={bar} gap={4.0} align={.Middle} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "Lib", fn() { s.library_open.set(!s.library_open.untracked()) }, active_by=fn() { s.library_open.get() }, height=24.0, pad_x=7.0)
+        daw_btn(p, "Insp", fn() { s.inspector_open.set(!s.inspector_open.untracked()) }, active_by=fn() { s.inspector_open.get() }, height=24.0, pad_x=7.0)
+        daw_btn(p, "Edit", fn() { s.editor_open.set(!s.editor_open.untracked()) }, active_by=fn() { s.editor_open.get() }, height=24.0, pad_x=7.0)
+      }} />
+
+      daw_vsep(bar, h=22.0)
+
+      // Transport buttons: Rewind | Stop | Play/Pause (green) | Rec (red) | Cycle (gold)
+      let _ = <ui::Row in={bar} gap={4.0} align={.Middle} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "<<", fn() { s.seek_to_tick(0) }, height=24.0, pad_x=7.0)
+        daw_btn(p, "Stop", fn() { s.stop_or_rewind() }, height=24.0, pad_x=7.0)
+        daw_btn_dyn(
+          p,
+          fn() { if s.playing.get() { "Pause" } else { "Play" } },
+          fn() { s.toggle_play() },
+          active_by=fn() { s.playing.get() },
+          accent_bg=c_play_bg,
+          accent_fg=c_play,
+          height=24.0,
+          pad_x=10.0,
+          min_w=48.0,
+        )
+        daw_btn(
+          p,
+          "Rec",
+          fn() { s.toggle_record() },
+          active_by=fn() { s.recording.get() },
+          accent_bg=c_record_bg,
+          accent_fg=c_record,
+          height=24.0,
+          pad_x=8.0,
+        )
+        daw_btn(
+          p,
+          "Cycle",
+          fn() {
+            let next = !s.loop_enabled.untracked()
+            s.loop_enabled.set(next)
+            let _ = s.worker.send(mujica_synth::Cmd::EngineSetLoop(next))
+          },
+          active_by=fn() { s.loop_enabled.get() },
+          accent_bg=c_solo_bg,
+          accent_fg=c_solo,
+          height=24.0,
+          pad_x=8.0,
+        )
+      }} />
+
+      // Center Slate LCD (BAR·BEAT·DIV·TICK | TIME | TEMPO | SIGNATURE)
+      let _ = <ui::Row
+        in={bar}
+        height={34.0}
+        pad_x={12.0}
+        gap={14.0}
+        align={.Middle}
+        bg={c_field}
+        radius={4.0}
+        border_color={c_line}
+        border_width={1.0}
+        rigid
+        ref_view={fn(lcd : view::View) {
+          let _ = <ui::Col in={lcd} gap={1.0} rigid>
+            <ui::Text text_by={fn() { format_bbdt(s.project(), s.pos_secs.get()) }} size={12.5} weight={600} color={c_text} />
+            <ui::Text text="BAR · BEAT · DIV · TICK" size={8.0} weight={500} color={c_text_dim} />
+          </ui::Col>
+          daw_vsep(lcd, h=22.0)
+          let _ = <ui::Col in={lcd} gap={1.0} rigid>
+            <ui::Text text_by={fn() { format_hms_ms(s.pos_secs.get()) }} size={12.5} weight={600} color={c_text} />
+            <ui::Text text="TIME" size={8.0} weight={500} color={c_text_dim} />
+          </ui::Col>
+          daw_vsep(lcd, h=22.0)
+          let _ = <ui::Col in={lcd} gap={1.0} rigid on_press={fn() { s.adjust_bpm(4.0) }}>
+            <ui::Text text_by={fn() { "\{s.bpm_val.get().round().to_int()}" }} size={12.5} weight={600} color={c_accent} />
+            <ui::Text text="TEMPO" size={8.0} weight={500} color={c_text_dim} />
+          </ui::Col>
+          daw_vsep(lcd, h=22.0)
+          let _ = <ui::Col in={lcd} gap={1.0} rigid>
+            <ui::Text
+              text_by={fn() {
+                let p = s.project()
+                "\{p.time_sig_num}/\{p.time_sig_den}"
+              }}
+              size={12.5}
+              weight={600}
+              color={c_text}
+            />
+            <ui::Text text="SIGNATURE" size={8.0} weight={500} color={c_text_dim} />
+          </ui::Col>
+        }}
+      />
+
+      // Count-in + Metronome + MIDI/OUT live indicator
+      let _ = <ui::Row in={bar} gap={5.0} align={.Middle} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "1234", fn() { s.count_in_on.set(!s.count_in_on.untracked()) }, active_by=fn() { s.count_in_on.get() }, height=24.0, pad_x=7.0)
+        daw_btn(p, "Metro", fn() { s.metronome_on.set(!s.metronome_on.untracked()) }, active_by=fn() { s.metronome_on.get() }, height=24.0, pad_x=7.0)
+        let _ = <ui::Col in={p} gap={2.0} pad_x={6.0} rigid>
+          <ui::Row gap={6.0} align={.Middle} rigid>
+            <ui::Text text="OUT" size={8.5} weight={600} color={c_text_dim} />
+            <ui::Box width={46.0} height={6.0} bg={c_field} radius={2.0} border_color={c_line} border_width={1.0} clip rigid>
+              <ui::Box
+                height={4.0}
+                width_by={fn() { Some(mujica_midi::clamp_f(s.master_peak.get() * 44.0, 2.0, 44.0)) }}
+                bg_by={fn() {
+                  let lv = s.master_peak.get()
+                  if lv > 0.88 { c_record } else if lv > 0.68 { c_solo } else { c_play }
+                }}
+              />
+            </ui::Box>
+          </ui::Row>
+          <ui::Text
+            text_by={fn() { if s.live_sustain.get() { "CC64 ON" } else { "MIDI OK" } }}
+            size={8.5}
+            weight={500}
+            color_by={fn() { if s.live_sustain.get() { c_accent } else { c_text_dim } }}
+          />
+        </ui::Col>
+      }} />
+
+      let _ = <ui::Box in={bar} grow={1.0} />
+
+      // Right cluster: Tempo +/-, Musical Typing toggle, Panic
+      let _ = <ui::Row in={bar} gap={4.0} align={.Middle} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "BPM-", fn() { s.adjust_bpm(-5.0) }, height=24.0, pad_x=6.0)
+        daw_btn(p, "BPM+", fn() { s.adjust_bpm(5.0) }, height=24.0, pad_x=6.0)
+        daw_btn(
+          p,
+          "Keys",
+          fn() { s.typing_keys_open.set(!s.typing_keys_open.untracked()) },
+          active_by=fn() { s.typing_keys_open.get() },
+          height=24.0,
+          pad_x=7.0,
+        )
+        daw_btn(p, "Panic", fn() { let _ = s.worker.send(mujica_synth::Cmd::AllNotesOff); s.status_msg.set("All Notes Off") }, height=24.0, pad_x=7.0)
+      }} />
+    }}
+  />
+}
+
+/// Secondary DAW Action Toolbar (30px tall, matching `surf/docs/app.png`).
+pub fn build_toolbar(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row
+    in={parent}
+    height={30.0}
+    pad_x={10.0}
+    gap={4.0}
+    align={.Middle}
+    bg={c_panel}
+    rigid
+    ref_view={fn(p : view::View) {
+      daw_toolbar_item(p, "Demo: Nocturne", fn() { s.select_demo(0) }, active_by=fn() { s.demo_idx.get() == 0 })
+      daw_toolbar_item(p, "Moonlight", fn() { s.select_demo(1) }, active_by=fn() { s.demo_idx.get() == 1 })
+      daw_toolbar_item(p, "Etude", fn() { s.select_demo(2) }, active_by=fn() { s.demo_idx.get() == 2 })
+      daw_vsep(p, h=14.0)
+      daw_toolbar_item(p, "Quantize", fn() { s.quantize_selected() })
+      daw_toolbar_item(p, "Split at Playhead", fn() { s.split_at_playhead() })
+      daw_toolbar_item(p, "New Track", fn() { s.add_new_track() })
+      daw_toolbar_item(p, "Undo", fn() { s.undo() })
+      daw_toolbar_item(p, "Redo", fn() { s.redo() })
+      daw_vsep(p, h=14.0)
+      daw_toolbar_item(p, "Automation", fn() { () }, dimmed=true)
+      daw_toolbar_item(p, "Smart Tempo", fn() { () }, dimmed=true)
+      daw_toolbar_item(p, "Markers", fn() { () }, dimmed=true)
+
+      let _ = <ui::Box in={p} grow={1.0} />
+
+      let _ = <ui::Text in={p} text="EXPORT" size={9.5} weight={600} color={c_text_dim} />
+      daw_toolbar_item(p, "MIDI", fn() { s.export_midi() })
+      daw_toolbar_item(p, "Bounce WAV", fn() { s.bounce_wav() })
+      daw_toolbar_item(p, "Video", fn() { s.status_msg.set("Video MP4 render queued via engine") }, dimmed=true)
+    }}
+  />
+}
+
+/// Bottom DAW Status Bar (24px tall): green audio indicator, plugin host, MIDI port, status text.
+pub fn build_status_bar(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row
+    in={parent}
+    height={24.0}
+    pad_x={10.0}
+    gap={12.0}
+    align={.Middle}
+    bg={c_void}
+    rigid
+  >
+    <ui::Row gap={5.0} align={.Middle} rigid>
+      <ui::Box width={6.0} height={6.0} radius={3.0} bg={c_play} rigid />
+      <ui::Text text_by={fn() { s.engine_output.get() }} size={10.5} weight={500} color={c_text_sec} />
+    </ui::Row>
+
+    <ui::Text
+      text_by={fn() {
+        let tr = s.selected_track()
+        let inst = s.track_inst_label(tr.id)
+        if s.track_is_vst(tr.id) {
+          "Plugin host: \{inst}"
+        } else {
+          "Synth: \{inst}"
+        }
+      }}
+      size={10.5}
+      weight={500}
+      color_by={fn() {
+        let tr = s.selected_track()
+        if s.track_is_vst(tr.id) { c_inst_plugin } else { c_text_dim }
+      }}
+    />
+
+    <ui::Text text_by={fn() { s.engine_midi_port.get() }} size={10.5} weight={400} color={c_text_dim} />
+
+    <ui::Text text_by={fn() { s.status_msg.get() }} size={10.5} weight={400} color={c_text_sec} />
+
+    <ui::Box grow={1.0} />
+
+    <ui::Text
+      text_by={fn() {
+        let u = s.undo_label.get()
+        if u != "" { "Last: \{u}" } else { "Mujica Studio v0.3.0" }
+      }}
+      size={10.0}
+      weight={400}
+      color={c_text_dim}
+    />
+  </ui::Row>
+}

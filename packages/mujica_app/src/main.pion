@@ -1,32 +1,164 @@
-// Native desktop entry point for Mujica Studio (macOS Metal / Linux GLES3 / Windows).
-// Runs `mujica_ui::build_view` on the main UI thread while `ui::Worker` dispatches
-// audio/MIDI commands to a dedicated background worker thread via `ui::Worker::pair()`.
+// Native desktop entry point for Mujica Studio v0.3.0 (macOS Metal / Linux GLES3 / Windows).
+// Runs the flat high-density Slate Dark DAW UI (`mujica_ui::build_view`) on the main thread
+// while bridging real-time audio/MIDI/SF2/VST3-VST2 commands over line-delimited JSON stdio
+// to the companion Rust `mujica-engine` daemon (`mujica-studio/engine`).
 
 import "host"
-import "lg"
 import "mujica_synth"
 import "mujica_ui"
+import "proc"
 import "ui"
 import "view"
 
+fn split_lines_keep_remainder(buf : String) -> (Array[String], String) {
+  let parts = buf.split("\n")
+  let lines : Array[String] = []
+  let n = parts.length()
+  if n == 0 {
+    return (lines, "")
+  }
+  let mut i = 0
+  while i < n - 1 {
+    let line = parts[i].trim()
+    if line != "" {
+      lines.push(line)
+    }
+    i += 1
+  }
+  (lines, parts[n - 1])
+}
+
+struct BridgeState {
+  mut next_id : Int
+  mut emit : Option[(mujica_synth::Ev) -> Unit]
+}
+
+fn resolve_engine_bin() -> String {
+  let env_bin = ui::env("MUJICA_ENGINE_BIN")
+  if env_bin != "" { env_bin } else { "mujica-engine" }
+}
+
 pub fn main(world : World) -> Int {
   host::install()
-  lg::set_dark(Some(true))
   view::faults_stop.v = false
-  let (worker, ctx) : (ui::Worker[mujica_synth::Cmd, mujica_synth::Ev], ui::WorkerCtx[mujica_synth::Cmd, mujica_synth::Ev]) = ui::Worker::pair()
-  scope(world, fn(s : Scope) -> Unit {
-    spawn(s, fn() -> Unit {
-      ctx.run_loop(fn(cmd : mujica_synth::Cmd, emit : (mujica_synth::Ev) -> Unit) -> Unit {
+  let engine_bin = resolve_engine_bin()
+  let opts = proc::spawn_options()
+  let spawned = proc::child_spawn(world, [engine_bin], opts)
+  let has_engine = match spawned {
+    Ok(_) => true
+    Err(_) => false
+  }
+  let stopping = AtomicInt::new(0)
+  let cmd_queue : Mutex[Array[String]] = Mutex::new([])
+  let ev_queue : Mutex[Array[String]] = Mutex::new([])
+  let bridge = BridgeState::{ next_id: 1, emit: None }
+
+  let worker : ui::Worker[mujica_synth::Cmd, mujica_synth::Ev] = ui::Worker::inline(
+    fn(cmd : mujica_synth::Cmd, emit : (mujica_synth::Ev) -> Unit) -> Unit {
+      bridge.emit = Some(emit)
+      if has_engine {
+        let id = bridge.next_id
+        match mujica_synth::encode_engine_cmd(id, cmd) {
+          Some(line) => {
+            bridge.next_id = id + 1
+            cmd_queue.with_lock(fn(q : Array[String]) -> Unit {
+              q.push(line)
+            })
+          }
+          None => mujica_synth::handle_cmd_native(world, cmd, emit)
+        }
+      } else {
         mujica_synth::handle_cmd_native(world, cmd, emit)
-      })
+      }
+    },
+  )
+
+  scope(world, fn(s : Scope) -> Unit {
+    match spawned {
+      Ok(c) => {
+        // Engine I/O thread: owns `child`, flushes queued JSON commands to stdin and reads
+        // 20Hz meters, VST confirmations, and live MIDI events from stdout into `ev_queue`.
+        spawn(s, fn() -> Unit {
+          let child = move c
+          let mut acc = ""
+          while stopping.load() == 0 {
+            let batch : Array[String] = []
+            cmd_queue.with_lock(fn(q : Array[String]) -> Unit {
+              let mut j = 0
+              while j < q.length() {
+                batch.push(q[j])
+                j += 1
+              }
+              q.clear()
+            })
+            let mut b_i = 0
+            while b_i < batch.length() {
+              let _ = proc::child_write_stdin_str(world, child, batch[b_i])
+              b_i += 1
+            }
+            match proc::child_read_stdout_timeout(world, child, 8192, 16) {
+              Ok(proc::ReadChunk::Data(bytes)) => {
+                acc = acc + bytes.to_string()
+                let (lines, rem) = split_lines_keep_remainder(acc)
+                acc = rem
+                if lines.length() > 0 {
+                  ev_queue.with_lock(fn(eq : Array[String]) -> Unit {
+                    let mut i = 0
+                    while i < lines.length() {
+                      eq.push(lines[i])
+                      i += 1
+                    }
+                  })
+                  ui::wake_frame()
+                }
+              }
+              Ok(proc::ReadChunk::Timeout) => ()
+              Ok(proc::ReadChunk::Eof) => break
+              Err(_) => break
+            }
+          }
+          let _ = proc::child_write_stdin_str(world, child, "{\"cmd\":\"shutdown\"}\n")
+          let _ = proc::child_terminate_tree(world, child)
+          proc::child_close(world, child)
+        })
+      }
+      Err(_) => ()
+    }
+
+    let hook_id = ui::on_before_frame(fn() -> Unit {
+      match bridge.emit {
+        Some(emit) => {
+          let lines : Array[String] = []
+          ev_queue.with_lock(fn(eq : Array[String]) -> Unit {
+            let mut i = 0
+            while i < eq.length() {
+              lines.push(eq[i])
+              i += 1
+            }
+            eq.clear()
+          })
+          let mut i = 0
+          while i < lines.length() {
+            match mujica_synth::parse_engine_event(lines[i]) {
+              Some(ev) => emit(ev)
+              None => ()
+            }
+            i += 1
+          }
+        }
+        None => ()
+      }
     })
+
     ui::run(
-      "Mujica Studio · Liquid Glass Piano Stage",
+      "Mujica Studio — Digital Audio Workstation",
       fn(root : view::View) -> Unit {
         mujica_ui::build_view(root, worker)
       },
-      theme=lg::ui_theme,
+      theme=mujica_ui::daw_theme,
     )
+    ui::remove_before_frame(hook_id)
+    stopping.store(1)
     worker.close()
   })
   0

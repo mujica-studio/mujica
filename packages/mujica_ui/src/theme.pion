@@ -1,0 +1,275 @@
+// Flat Slate Dark DAW design tokens and high-density desktop primitives,
+// calibrated directly from Surf's `docs/design/tokens.json` & Logic Pro dark chrome.
+// Zero consumer Liquid Glass (`lg`) rounded pills or blur bloom chrome.
+
+import "ui"
+import "view"
+
+// ── Surfaces (tokens.json) ────────────────────────────────────────────────────
+pub let c_void : Int64 = 0x161A21FFL
+pub let c_chrome : Int64 = 0x1F242DFFL
+pub let c_panel : Int64 = 0x1B2029FFL
+pub let c_head : Int64 = 0x21262FFFL
+pub let c_head_sel : Int64 = 0x2A3140FFL
+pub let c_lane : Int64 = 0x191D25FFL
+pub let c_lane_sel : Int64 = 0x232A36FFL
+pub let c_field : Int64 = 0x15191FFFL
+pub let c_hover : Int64 = 0x262C37FFL
+pub let c_raised : Int64 = 0x2A303BFFL
+pub let c_strip_sel : Int64 = 0x232935FFL
+
+// ── Hairlines ─────────────────────────────────────────────────────────────────
+pub let c_line : Int64 = 0x2C323DFFL
+pub let c_line_strong : Int64 = 0x3A414EFFL
+pub let c_line_row : Int64 = 0x242A33FFL
+
+// ── Text ──────────────────────────────────────────────────────────────────────
+pub let c_text : Int64 = 0xD3D8E0FFL
+pub let c_text_sec : Int64 = 0x99A1AFFFL
+pub let c_text_dim : Int64 = 0x6D7584FFL
+pub let c_text_disabled : Int64 = 0x4F5663FFL
+
+// ── Accent & Functional States ────────────────────────────────────────────────
+pub let c_accent : Int64 = 0x6CB8D6FFL
+pub let c_accent_bg : Int64 = 0x24394AFFL
+pub let c_accent_line : Int64 = 0x3B5E73FFL
+pub let c_play : Int64 = 0x6CC596FFL
+pub let c_play_bg : Int64 = 0x1F382DFFL
+pub let c_record : Int64 = 0xD9596AFFL
+pub let c_record_bg : Int64 = 0x3F2028FFL
+pub let c_solo : Int64 = 0xD6B25EFFL
+pub let c_solo_bg : Int64 = 0x3D341EFFL
+pub let c_mute : Int64 = 0x7D9FD6FFL
+pub let c_mute_bg : Int64 = 0x213048FFL
+pub let c_inst_builtin : Int64 = 0x6CC596FFL
+pub let c_inst_builtin_bg : Int64 = 0x1D332BFFL
+pub let c_inst_plugin : Int64 = 0xB3A9DCFFL
+pub let c_inst_plugin_bg : Int64 = 0x2C283EFFL
+
+/// Flat Slate Dark `ui::Theme` for `ui::run(..., theme=mujica_ui::daw_theme)`.
+pub fn daw_theme() -> ui::Theme {
+  {
+    ..ui::Theme::dark(),
+    dark: true,
+    bg: c_void,
+    surface: c_chrome,
+    fg: c_text,
+    muted: c_text_sec,
+    subtle: c_text_dim,
+    faint: c_text_disabled,
+    border: c_line,
+    line: c_line_row,
+    accent: c_accent,
+    on_accent: 0x0E141BFFL,
+    primary: c_accent,
+    on_primary: 0x0E141BFFL,
+    positive: c_play,
+    danger: c_record,
+    hover: c_hover,
+    raised: c_raised,
+    card: c_panel,
+    accent_text: c_accent,
+    accent_bg: c_accent_bg,
+    selected: c_head_sel,
+    sidebar: c_panel,
+    list: c_lane,
+    radius: 3.0,
+    radius_lg: 4.0,
+    font: 12.0,
+    font_sm: 11.0,
+    control_h: 24.0,
+  }
+}
+
+/// 1px vertical hairline divider for flat DAW toolbars and split panes.
+pub fn daw_vsep(parent : view::View, h~ : Double = 18.0) -> Unit {
+  let _ = <ui::Box in={parent} width={1.0} height={h} bg={c_line} rigid />
+}
+
+/// 1px horizontal hairline divider.
+pub fn daw_hsep(parent : view::View) -> Unit {
+  let _ = <ui::Box in={parent} height={1.0} bg={c_line} rigid />
+}
+
+/// Compact flat DAW button (`22px`..`24px` tall, `3px` radius, crisp `1px` border).
+pub fn daw_btn(
+  parent : view::View,
+  label : String,
+  on_press : () -> Unit,
+  active_by? : () -> Bool,
+  accent_bg~ : Int64 = c_accent_bg,
+  accent_fg~ : Int64 = c_accent,
+  height~ : Double = 22.0,
+  pad_x~ : Double = 8.0,
+  min_w~ : Double = 0.0,
+  disabled~ : Bool = false,
+) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    height={height}
+    min_width={min_w}
+    pad_x={pad_x}
+    center
+    rigid
+    radius={3.0}
+    border_color={c_line}
+    border_width={1.0}
+    bg_by={fn() {
+      if disabled {
+        c_panel
+      } else {
+        match active_by {
+          Some(f) => if f() { accent_bg } else { c_field }
+          None => c_field
+        }
+      }
+    }}
+    on_press={fn() {
+      if !disabled { on_press() }
+    }}
+    ref_view={fn(v : view::View) {
+      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=label))))
+    }}
+  >
+    <ui::Text
+      text={label}
+      size={11.0}
+      weight={500}
+      color_by={fn() {
+        if disabled {
+          c_text_disabled
+        } else {
+          match active_by {
+            Some(f) => if f() { accent_fg } else { c_text_sec }
+            None => c_text
+          }
+        }
+      }}
+    />
+  </ui::Box>
+}
+
+/// Reactive-label flat DAW button (for dynamic Play/Pause, active preset names, etc.).
+pub fn daw_btn_dyn(
+  parent : view::View,
+  label_by : () -> String,
+  on_press : () -> Unit,
+  active_by? : () -> Bool,
+  accent_bg~ : Int64 = c_accent_bg,
+  accent_fg~ : Int64 = c_accent,
+  height~ : Double = 22.0,
+  pad_x~ : Double = 8.0,
+  min_w~ : Double = 0.0,
+) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    height={height}
+    min_width={min_w}
+    pad_x={pad_x}
+    center
+    rigid
+    radius={3.0}
+    border_color={c_line}
+    border_width={1.0}
+    bg_by={fn() {
+      match active_by {
+        Some(f) => if f() { accent_bg } else { c_field }
+        None => c_field
+      }
+    }}
+    on_press={on_press}
+    ref_view={fn(v : view::View) {
+      let _ = v.says(view::Live::By(fn() { Some(view::said(view::Role::Button, label=label_by())) }))
+    }}
+  >
+    <ui::Text
+      text_by={label_by}
+      size={11.0}
+      weight={500}
+      color_by={fn() {
+        match active_by {
+          Some(f) => if f() { accent_fg } else { c_text }
+          None => c_text
+        }
+      }}
+    />
+  </ui::Box>
+}
+
+/// Compact flat toolbar text link button (matches Surf's secondary toolbar items).
+pub fn daw_toolbar_item(
+  parent : view::View,
+  label : String,
+  on_press : () -> Unit,
+  dimmed~ : Bool = false,
+  active_by? : () -> Bool,
+) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    height={22.0}
+    pad_x={7.0}
+    center
+    rigid
+    radius={3.0}
+    bg_by={fn() {
+      match active_by {
+        Some(f) => if f() { c_accent_bg } else { 0x00000000L }
+        None => 0x00000000L
+      }
+    }}
+    on_press={fn() {
+      if !dimmed { on_press() }
+    }}
+    ref_view={fn(v : view::View) {
+      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=label))))
+    }}
+  >
+    <ui::Text
+      text={label}
+      size={11.0}
+      weight={500}
+      color_by={fn() {
+        if dimmed {
+          c_text_disabled
+        } else {
+          match active_by {
+            Some(f) => if f() { c_accent } else { c_text_sec }
+            None => c_text_sec
+          }
+        }
+      }}
+    />
+  </ui::Box>
+}
+
+/// Compact 2-column Inspector parameter row (`label` left, flat `#15191f` value field right).
+pub fn daw_param_row(
+  parent : view::View,
+  label : String,
+  value_by : () -> String,
+  on_press? : () -> Unit,
+) -> Unit {
+  let _ = <ui::Row in={parent} height={21.0} align={.Middle} gap={6.0} rigid>
+    <ui::Box width={74.0} rigid>
+      <ui::Text text={label} size={10.5} weight={400} color={c_text_dim} />
+    </ui::Box>
+    <ui::Box
+      grow={1.0}
+      height={19.0}
+      pad_x={6.0}
+      align={.Middle}
+      bg={c_field}
+      radius={2.0}
+      border_color={c_line}
+      border_width={1.0}
+      on_press={fn() {
+        match on_press {
+          Some(f) => f()
+          None => ()
+        }
+      }}
+    >
+      <ui::Text text_by={value_by} size={10.5} weight={500} color={c_text} />
+    </ui::Box>
+  </ui::Row>
+}

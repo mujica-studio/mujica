@@ -1,6 +1,5 @@
 # Build outputs & binaries
 out/
-shots/
 web/mujica_web.wasm
 *.o
 *.a

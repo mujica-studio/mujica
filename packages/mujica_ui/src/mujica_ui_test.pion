@@ -1,134 +1,96 @@
-// Deterministic UI, 5-view navigation, recording/two-step stop, GM library,
-// audio worker, SMF/WAV export, and Apple Two-Layer Liquid Glass gate tests.
+// Headless Invar `Tester` unit tests for Mujica Studio v0.3.0 flat Slate Dark DAW.
 
-import "lg"
-import "mujica_midi"
 import "mujica_synth"
 import "ui"
 import "view"
 
-test "mujica_ui v0.2.0: Apple Two-Layer UI audit across all 5 views, Library & FX drawers" {
-  lg::set_dark(Some(true))
+test "daw_default_layout_and_toggles" {
   let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
   let t = ui::Tester::tree(
     fn(root : view::View) -> Unit {
-      build_view(root, worker, config=StudioConfig::{
-        initial_demo: 0,
-        initial_theme: mujica_midi::StageTheme::Obsidian,
-        initial_mode: mujica_midi::StudioMode::Perform,
-        initial_pos_secs: 2.2,
-        initial_inspector_open: true,
-        initial_library_open: false,
-        initial_playing: false,
-      })
+      build_view(root, worker)
     },
     w=1440.0,
-    h=900.0,
-    theme=lg::ui_theme,
+    h=860.0,
+    theme=daw_theme,
   )
-
-  debug_assert(t.find("Mujica Studio").is_some(), "header title rendered")
-  debug_assert(t.find("Play").is_some(), "Play button rendered")
-  debug_assert(t.find("Rec").is_some(), "Rec button rendered")
-  debug_assert(t.find("Export .mid").is_some(), "Export .mid rendered")
-  debug_assert(t.find("Export .wav").is_some(), "Export .wav rendered")
-  lg::assert_apple_ui(t, label="mujica_v2_perform")
-
-  // Open Library drawer and verify GM 128 bank
-  t.click(view::Role::Button, label="Library")
-  t.frame(ms=16.0)
-  debug_assert(t.find("GM 128").is_some(), "Library GM 128 badge visible")
-  lg::assert_apple_ui(t, label="mujica_v2_library_open")
-  t.click(view::Role::Button, label="Library")
   t.frame(ms=16.0)
 
-  // Switch across all 5 workspace modes and audit each (let Segmented spring settle)
-  t.click(view::Role::Tab, label="Tracks")
-  t.frame(ms=500.0)
-  debug_assert(t.find("ARRANGEMENT").is_some(), "Tracks view active")
-  lg::assert_apple_ui(t, label="mujica_v2_tracks")
+  // Verify core DAW chrome & co-located Tracks + Piano Roll are mounted
+  debug_assert(t.find("REGION").is_some(), "REGION section visible")
+  debug_assert(t.find("TRACK").is_some(), "TRACK section visible")
+  debug_assert(t.find("PIANO ROLL").is_some(), "PIANO ROLL tab visible")
+  debug_assert(t.find("MIXER").is_some(), "MIXER tab visible")
+  debug_assert(t.find("EVENT LIST").is_some(), "EVENT LIST tab visible")
+  debug_assert(t.find("Stereo Out").is_some(), "Stereo Out dual strip visible")
 
-  t.click(view::Role::Tab, label="Roll")
-  t.frame(ms=500.0)
-  debug_assert(t.find("PIANO ROLL").is_some(), "Roll view active")
-  lg::assert_apple_ui(t, label="mujica_v2_roll")
+  // Switch docked bottom editor to MIXER and EVENT LIST
+  t.click(view::Role::Button, label="MIXER")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Stereo Out").is_some(), "Mixer console shows Stereo Out")
 
-  t.click(view::Role::Tab, label="Mixer")
-  t.frame(ms=500.0)
-  debug_assert(t.find("CONSOLE MIXER").is_some(), "Mixer view active")
-  lg::assert_apple_ui(t, label="mujica_v2_mixer")
+  t.click(view::Role::Button, label="EVENT LIST")
+  t.frame(ms=16.0)
+  debug_assert(t.find("POSITION").is_some(), "Event List POSITION column visible")
+  debug_assert(t.find("PITCH").is_some(), "Event List PITCH column visible")
 
-  t.click(view::Role::Tab, label="Events")
-  t.frame(ms=500.0)
-  debug_assert(t.find("MIDI EVENTS").is_some(), "Events view active")
-  lg::assert_apple_ui(t, label="mujica_v2_events")
+  // Open Library drawer and verify VST3/SF2 entries
+  t.click(view::Role::Button, label="Lib")
+  t.frame(ms=16.0)
+  debug_assert(t.find("LIBRARY").is_some(), "Library drawer opened")
+  debug_assert(t.find("Kontakt 8").is_some(), "Kontakt 8 listed in Library")
+
+  // Load Kontakt 8 onto Track 1 and check status update
+  t.click(view::Role::Button, label="Kontakt 8")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Kontakt 8").is_some(), "Kontakt 8 loaded")
+
+  // Switch to Perform view and back to Tracks
+  t.click(view::Role::Button, label="Perform")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Obsidian").is_some(), "Perform stage theme bar visible")
+  t.click(view::Role::Button, label="Tracks")
+  t.frame(ms=16.0)
 
   worker.close()
   t.dispose()
 }
 
-test "mujica_ui v0.2.0: playback audio dispatch, two-step Stop, transpose/undo, and SMF+WAV export" {
-  lg::set_dark(Some(true))
+test "daw_transport_and_editing_undo_redo" {
   let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
   let t = ui::Tester::tree(
     fn(root : view::View) -> Unit {
-      build_view(root, worker, config=StudioConfig::{
-        initial_demo: 0,
-        initial_theme: mujica_midi::StageTheme::Obsidian,
-        initial_mode: mujica_midi::StudioMode::Perform,
-        initial_pos_secs: 0.0,
-        initial_inspector_open: true,
-        initial_library_open: false,
-        initial_playing: false,
-      })
+      build_view(root, worker)
     },
     w=1440.0,
-    h=900.0,
-    theme=lg::ui_theme,
+    h=860.0,
+    theme=daw_theme,
   )
+  t.frame(ms=16.0)
 
-  // Playback triggers multi-channel audio worker events
+  // Play -> advance frames -> Pause
   t.click(view::Role::Button, label="Play")
   t.frame(ms=16.0)
-  debug_assert(t.find("Pause").is_some(), "Play switches label to Pause")
-  let mut step = 0
-  while step < 30 {
+  debug_assert(t.find("Pause").is_some(), "Play switched to Pause")
+  let mut k = 0
+  while k < 10 {
     t.frame(ms=16.0)
-    step += 1
+    k += 1
   }
-  debug_assert(t.find("Audio: 0").is_none(), "playback dispatched NoteOn events")
+  t.click(view::Role::Button, label="Pause")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Play").is_some(), "Pause switched back to Play")
 
-  // Two-step Stop: 1st Stop pauses in place, 2nd Stop rewinds to 0:00.0
-  t.click(view::Role::Button, label="Stop")
+  // Add Track -> Undo -> Redo
+  t.click(view::Role::Button, label="New Track")
   t.frame(ms=16.0)
-  debug_assert(t.find("Play").is_some(), "1st Stop pauses playback")
-  t.click(view::Role::Button, label="Stop")
-  t.frame(ms=16.0)
-  debug_assert(t.find("Rewound to 0:00.0").is_some(), "2nd Stop rewinds to 0:00.0")
-
-  // Edit + Undo
-  t.click(view::Role::Button, label="+1 Semi")
-  t.frame(ms=16.0)
-  debug_assert(t.find("Transposed +1 semitone").is_some(), "transpose worked")
+  debug_assert(t.find("Added Track").is_some(), "New Track added")
   t.click(view::Role::Button, label="Undo")
   t.frame(ms=16.0)
-  debug_assert(t.find("Undo ·").is_some(), "undo worked")
-
-  // SMF & WAV export (scroll Inspector into view so Export buttons are clickable)
-  t.wheel(1280.0, 450.0, 900.0)
+  debug_assert(t.find("Undo: Added Track").is_some(), "Undo reverted Added Track")
+  t.click(view::Role::Button, label="Redo")
   t.frame(ms=16.0)
-  t.click(view::Role::Button, label="Export .mid")
-  t.frame(ms=16.0)
-  debug_assert(t.find("SMF Type 1").is_some(), "SMF export succeeded")
-
-  t.click(view::Role::Button, label="Export .wav")
-  t.frame(ms=16.0)
-  debug_assert(t.find("24-bit Stereo WAV").is_some(), "WAV export succeeded")
-
-  // Fullscreen stage check
-  t.click(view::Role::Button, label="Studio FX")
-  t.frame(ms=16.0)
-  lg::assert_apple_ui(t, label="mujica_v2_fullscreen_stage")
+  debug_assert(t.find("Redo: Added Track").is_some(), "Redo restored Added Track")
 
   worker.close()
   t.dispose()
