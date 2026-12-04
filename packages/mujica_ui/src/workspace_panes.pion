@@ -37,12 +37,25 @@ pub fn build_pane_header(parent : view::View, s : DawState) -> Unit {
 
       daw_vsep(hdr, h=14.0)
 
-      // Tracks tools (Pointer, Pencil, Scissors, Tempo Track)
+      // Tracks tools (Pointer, Pencil, Scissors, Tempo Track, Automation CC & Markers)
       let _ = <ui::Row in={hdr} gap={4.0} align={.Middle} shown_by={fn() { s.main_view.get() == 0 }} rigid ref_view={fn(p : view::View) {
         daw_btn(p, "Pointer", fn() { s.tool_mode.set(0) }, active_by=fn() { s.tool_mode.get() == 0 }, height=20.0, pad_x=7.0)
         daw_btn(p, "Pencil", fn() { s.tool_mode.set(1) }, active_by=fn() { s.tool_mode.get() == 1 }, height=20.0, pad_x=7.0)
         daw_btn(p, "Scissors", fn() { s.tool_mode.set(2) }, active_by=fn() { s.tool_mode.get() == 2 }, height=20.0, pad_x=7.0)
         daw_btn(p, "Tempo", fn() { s.show_tempo_track.set(!s.show_tempo_track.untracked()) }, active_by=fn() { s.show_tempo_track.get() }, height=20.0, pad_x=7.0)
+        let _ = <ui::Row in={p} gap={3.0} align={.Middle} shown_by={fn() { s.show_automation.get() }} rigid ref_view={fn(ap : view::View) {
+          daw_vsep(ap, h=13.0)
+          daw_btn(ap, "Vol", fn() { s.set_automation_cc(mujica_midi::cc_volume) }, active_by=fn() { s.automation_cc.get() == mujica_midi::cc_volume }, height=19.0, pad_x=6.0)
+          daw_btn(ap, "Pan", fn() { s.set_automation_cc(mujica_midi::cc_pan) }, active_by=fn() { s.automation_cc.get() == mujica_midi::cc_pan }, height=19.0, pad_x=6.0)
+          daw_btn(ap, "Expr", fn() { s.set_automation_cc(mujica_midi::cc_expression) }, active_by=fn() { s.automation_cc.get() == mujica_midi::cc_expression }, height=19.0, pad_x=6.0)
+          daw_btn(ap, "Clr", fn() { s.clear_selected_automation() }, height=19.0, pad_x=5.0)
+        }} />
+        let _ = <ui::Row in={p} gap={3.0} align={.Middle} shown_by={fn() { s.show_markers.get() }} rigid ref_view={fn(mp : view::View) {
+          daw_vsep(mp, h=13.0)
+          daw_btn(mp, "◄M", fn() { s.jump_prev_marker() }, height=19.0, pad_x=5.0)
+          daw_btn(mp, "+M", fn() { s.add_marker_at_playhead() }, height=19.0, pad_x=5.0)
+          daw_btn(mp, "M►", fn() { s.jump_next_marker() }, height=19.0, pad_x=5.0)
+        }} />
       }} />
 
       // Perform theme pills when Perform view is active
@@ -85,6 +98,28 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
         let _ = <ui::Box in={p} grow={1.0} />
         daw_btn(p, "+", fn() { s.add_new_track() }, height=18.0, pad_x=6.0)
       }} />
+
+      // Section Markers header spacer aligned with `tracks_markers_h` (18px)
+      <ui::Row
+        height={mujica_stage::tracks_markers_h}
+        pad_x={8.0}
+        align={.Middle}
+        bg={c_panel}
+        shown_by={fn() { s.show_markers.get() }}
+        rigid
+        ref_view={fn(mp : view::View) {
+          let _ = <ui::Text in={mp} text="Markers" size={9.5} weight={600} color={c_text_sec} />
+          let _ = <ui::Box in={mp} grow={1.0} />
+          let _ = <ui::Text
+            in={mp}
+            text_by={fn() { "\{s.project().markers.length()}" }}
+            size={9.0}
+            weight={500}
+            color={c_text_dim}
+          />
+          daw_btn(mp, "+", fn() { s.add_marker_at_playhead() }, height=14.0, pad_x=4.0)
+        }}
+      />
 
       // Tempo track header spacer when tempo track is toggled on (24px)
       <ui::Row
@@ -266,6 +301,12 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
             scroll_beats: if tracked { s.scroll_beats.get() } else { s.scroll_beats.untracked() },
             show_tempo_track: if tracked { s.show_tempo_track.get() } else { s.show_tempo_track.untracked() },
             cycle_enabled: if tracked { s.loop_enabled.get() } else { s.loop_enabled.untracked() },
+            show_markers: if tracked { s.show_markers.get() } else { s.show_markers.untracked() },
+            show_automation: if tracked { s.show_automation.get() } else { s.show_automation.untracked() },
+            automation_cc: if tracked { s.automation_cc.get() } else { s.automation_cc.untracked() },
+            recording: if tracked { s.recording.get() } else { s.recording.untracked() },
+            rec_track_id: if tracked { s.selected_track_id.get() } else { s.selected_track_id.untracked() },
+            rec_start_tick: if tracked { s.rec_start_tick.get() } else { s.rec_start_tick.untracked() },
           }
         }
         let _ = cv.rects(view::Live::By(fn() {
@@ -283,11 +324,24 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
           mujica_stage::build_tracks_lines(cw, ch, make_params(true))
         }))
         let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+          let (cw, ch) = cv.laid_size()
+          let params = make_params(false)
+          let proj = params.project
+          let hdr_h = mujica_stage::tracks_header_height(params.show_markers, params.show_tempo_track)
           match d.kind {
-            view::DragIs::Down | view::DragIs::Moved => {
-              let (cw, ch) = cv.laid_size()
-              let params = make_params(false)
-              let proj = params.project
+            view::DragIs::Down => {
+              s.tracks_auto_dragging = false
+              if params.show_automation && d.y >= hdr_h {
+                let (tr_id, atick, aval) = mujica_stage::tracks_automation_hit_test(d.x, d.y, cw, ch, params)
+                if tr_id >= 0 {
+                  s.tracks_auto_dragging = true
+                  s.selected_track_id.set(tr_id)
+                  s.begin_live_preview()
+                  let next = mujica_midi::set_automation_point(proj, tr_id, params.automation_cc, atick, aval)
+                  s.update_live_preview(next)
+                  return
+                }
+              }
               let (kind, a, b) = mujica_stage::tracks_hit_test(d.x, d.y, cw, ch, params)
               if kind == 0 {
                 s.seek_to_tick(a)
@@ -300,9 +354,36 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
               } else if kind == 3 {
                 let next = mujica_midi::upsert_tempo_point(proj, a, b.to_double())
                 s.apply_edit(next, "Tempo Map: \{b} BPM")
+              } else if kind == 4 {
+                s.seek_to_tick(b)
+                s.status_msg.set("Jumped to Marker #\{a} at \{mujica_midi::format_bar_beat(proj, b)}")
+              } else if kind == 5 {
+                s.add_marker_at(a)
               }
             }
-            _ => ()
+            view::DragIs::Moved => {
+              if s.tracks_auto_dragging {
+                let (tr_id, atick, aval) = mujica_stage::tracks_automation_hit_test(d.x, d.y, cw, ch, params)
+                if tr_id >= 0 {
+                  let next = mujica_midi::set_automation_point(s.project_val, tr_id, params.automation_cc, atick, aval)
+                  s.update_live_preview(next)
+                }
+                return
+              }
+              let (kind, a, b) = mujica_stage::tracks_hit_test(d.x, d.y, cw, ch, params)
+              if kind == 0 {
+                s.seek_to_tick(a)
+              } else if kind == 3 {
+                let next = mujica_midi::upsert_tempo_point(proj, a, b.to_double())
+                s.apply_edit(next, "Tempo Map: \{b} BPM")
+              }
+            }
+            view::DragIs::Up | view::DragIs::Off => {
+              if s.tracks_auto_dragging {
+                s.tracks_auto_dragging = false
+                s.commit_live_preview("Painted \{automation_cc_label(params.automation_cc)} curve")
+              }
+            }
           }
         })
       }}
@@ -424,6 +505,12 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
 
       // Quick actions right side of Editor Tab Bar
       let _ = <ui::Row in={bar} gap={4.0} align={.Middle} shown_by={fn() { s.editor_tab.get() == 1 }} rigid ref_view={fn(p : view::View) {
+        let _ = <ui::Text in={p} text="CC:" size={10.0} weight={500} color={c_text_dim} />
+        daw_btn(p, "Sus", fn() { s.roll_active_cc.set(mujica_midi::cc_sustain) }, active_by=fn() { s.roll_active_cc.get() == mujica_midi::cc_sustain }, height=19.0, pad_x=5.0)
+        daw_btn(p, "Vol", fn() { s.roll_active_cc.set(mujica_midi::cc_volume) }, active_by=fn() { s.roll_active_cc.get() == mujica_midi::cc_volume }, height=19.0, pad_x=5.0)
+        daw_btn(p, "Pan", fn() { s.roll_active_cc.set(mujica_midi::cc_pan) }, active_by=fn() { s.roll_active_cc.get() == mujica_midi::cc_pan }, height=19.0, pad_x=5.0)
+        daw_btn(p, "Expr", fn() { s.roll_active_cc.set(mujica_midi::cc_expression) }, active_by=fn() { s.roll_active_cc.get() == mujica_midi::cc_expression }, height=19.0, pad_x=5.0)
+        daw_vsep(p, h=13.0)
         let _ = <ui::Text in={p} text="Color:" size={10.0} weight={500} color={c_text_dim} />
         daw_btn(p, "Velocity", fn() { s.roll_color_mode.set(0) }, active_by=fn() { s.roll_color_mode.get() == 0 }, height=19.0, pad_x=6.0)
         daw_btn(p, "Track", fn() { s.roll_color_mode.set(1) }, active_by=fn() { s.roll_color_mode.get() == 1 }, height=19.0, pad_x=6.0)
@@ -584,6 +671,7 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
               marquee_x1: s.roll_marquee_x1,
               marquee_y1: s.roll_marquee_y1,
               tool_mode: if tracked { s.tool_mode.get() } else { s.tool_mode.untracked() },
+              active_cc: if tracked { s.roll_active_cc.get() } else { s.roll_active_cc.untracked() },
             }
           }
           let _ = cv.rects(view::Live::By(fn() {
@@ -729,7 +817,12 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
                   s.roll_drag_mode = 6
                   s.roll_drag_moved = true
                   s.roll_drag_sus_val = b
-                  s.update_live_preview(mujica_midi::set_sustain_point(proj, a, b, s.selected_track_id.untracked()))
+                  let acc = params.active_cc
+                  if acc == mujica_midi::cc_sustain {
+                    s.update_live_preview(mujica_midi::set_sustain_point(proj, a, b, s.selected_track_id.untracked()))
+                  } else {
+                    s.update_live_preview(mujica_midi::set_automation_point(proj, s.selected_track_id.untracked(), acc, a, b))
+                  }
                 }
               }
               view::DragIs::Moved => {
@@ -808,9 +901,14 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
                     s.update_live_preview(mujica_midi::set_notes_velocity(s.project_val, [a], b))
                   }
                 } else if s.roll_drag_mode == 6 {
-                  let (kind, a, _) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
+                  let (kind, a, b) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
                   if kind == 5 {
-                    s.update_live_preview(mujica_midi::set_sustain_point(s.project_val, a, s.roll_drag_sus_val, s.selected_track_id.untracked()))
+                    let acc = params.active_cc
+                    if acc == mujica_midi::cc_sustain {
+                      s.update_live_preview(mujica_midi::set_sustain_point(s.project_val, a, s.roll_drag_sus_val, s.selected_track_id.untracked()))
+                    } else {
+                      s.update_live_preview(mujica_midi::set_automation_point(s.project_val, s.selected_track_id.untracked(), acc, a, b))
+                    }
                   }
                 } else if s.roll_drag_mode == 7 {
                   let (kind, a, _) = mujica_stage::roll_hit_test_ex(d.x, d.y, cw, ch, params)
@@ -867,7 +965,7 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
                 } else if mode == 5 {
                   s.commit_live_preview("Painted note velocity")
                 } else if mode == 6 {
-                  s.commit_live_preview("Edited CC64 Sustain lane")
+                  s.commit_live_preview("Edited \{automation_cc_label(params.active_cc)} lane")
                 } else if mode == 8 {
                   let n = s.active_selected_ids().length()
                   s.commit_live_preview(if n > 1 { "Drew chord (\{n} notes) at \{mujica_midi::pitch_name(s.roll_drag_anchor_pitch)}" } else { "Drew \{mujica_midi::pitch_name(s.roll_drag_anchor_pitch)}" })

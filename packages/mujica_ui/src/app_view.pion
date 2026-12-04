@@ -153,6 +153,14 @@ pub fn build_view(
       let _ = s.worker.send(mujica_synth::Cmd::EngineSetLoop(next))
       return true
     }
+    if !primary && !s.typing_keys_open.untracked() && ch == 97 { // 'a' -> Automation overlay
+      s.toggle_automation()
+      return true
+    }
+    if !primary && !s.typing_keys_open.untracked() && ch == 109 { // 'm' -> Add Marker (Shift+M -> Next Marker)
+      if shift { s.jump_next_marker() } else { s.add_marker_at_playhead() }
+      return true
+    }
     if s.typing_keys_open.untracked() {
       match mujica_stage::qwerty_to_semitone(k.code) {
         Some(semi) => {

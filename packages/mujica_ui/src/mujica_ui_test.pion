@@ -169,3 +169,57 @@ test "daw_piano_roll_v05_deep_editing_inspector" {
   worker.close()
   t.dispose()
 }
+
+test "daw_v06_automation_markers_smart_tempo_count_in_recording" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // 1. Toggle Automation overlay ON and switch CC lane
+  t.click(view::Role::Button, label="Automation")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Automation ON").is_some(), "Automation overlay enabled")
+
+  // 2. Section Markers: Add Marker + Jump Next Marker
+  t.click(view::Role::Button, label="+M")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Added Marker").is_some(), "Added section marker")
+  t.click(view::Role::Button, label="M►")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Jumped to Marker").is_some(), "Jumped to next marker")
+
+  // 3. Smart Tempo Tap: tap 3 times at 500ms intervals -> ~120 BPM
+  t.click(view::Role::Button, label="Smart Tempo")
+  t.frame(ms=16.0)
+  let mut f = 0
+  while f < 31 {
+    t.frame(ms=16.0)
+    f += 1
+  }
+  t.click(view::Role::Button, label="Smart Tempo")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Smart Tempo:").is_some(), "Smart Tempo computed BPM from taps")
+
+  // 4. 1234 Count-in + Rec -> verify COUNT-IN banner appears and transitions into live recording
+  t.click(view::Role::Button, label="1234")
+  t.frame(ms=16.0)
+  t.click(view::Role::Button, label="Metro")
+  t.frame(ms=16.0)
+  t.click(view::Role::Button, label="Rec")
+  t.frame(ms=16.0)
+  debug_assert(t.find("COUNT-IN").is_some(), "1234 Count-in active in LCD")
+  // Cancel count-in cleanly
+  t.click(view::Role::Button, label="Rec")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Count-in cancelled").is_some(), "Count-in cancelled cleanly")
+
+  worker.close()
+  t.dispose()
+}

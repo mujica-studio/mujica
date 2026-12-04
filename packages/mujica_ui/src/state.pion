@@ -21,6 +21,8 @@ pub struct StudioConfig {
   pub initial_library_open : Bool
   pub initial_editor_open : Bool
   pub initial_playing : Bool
+  pub initial_show_automation : Bool
+  pub initial_show_markers : Bool
   pub demo_vst_slot0 : String      // optional demo badge (e.g. "Kontakt 8") for headless screenshots
 }
 
@@ -35,6 +37,8 @@ pub fn default_config() -> StudioConfig {
     initial_library_open: false,
     initial_editor_open: true,
     initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: true,
     demo_vst_slot0: "",
   }
 }
@@ -67,6 +71,15 @@ pub struct DawState {
   pub editor_tab : signals::Signal[Int]      // 0 = Mixer, 1 = Piano Roll, 2 = Event List
   pub library_tab : signals::Signal[Int]     // 0 = VST Plugins, 1 = SoundFonts, 2 = GM 128
   pub show_tempo_track : signals::Signal[Bool]
+  pub show_automation : signals::Signal[Bool]
+  pub automation_cc : signals::Signal[Int]   // 7=Vol, 10=Pan, 11=Expr
+  pub roll_active_cc : signals::Signal[Int]  // 64=Sustain, 7=Vol, 10=Pan, 11=Expr
+  pub show_markers : signals::Signal[Bool]
+  pub smart_tempo_taps : Array[Double]
+  pub count_in_beats_left : signals::Signal[Int]
+  pub mut count_in_accum : Double
+  pub rec_start_tick : signals::Signal[Int]
+  pub mut tracks_auto_dragging : Bool
   pub typing_keys_open : signals::Signal[Bool]
 
   // Editing tools & selection
@@ -221,6 +234,15 @@ pub fn DawState::new(
     editor_tab: signals::signal(config.initial_editor_tab),
     library_tab: signals::signal(0),
     show_tempo_track: signals::signal(false),
+    show_automation: signals::signal(config.initial_show_automation),
+    automation_cc: signals::signal(mujica_midi::cc_volume),
+    roll_active_cc: signals::signal(mujica_midi::cc_sustain),
+    show_markers: signals::signal(config.initial_show_markers),
+    smart_tempo_taps: [],
+    count_in_beats_left: signals::signal(0),
+    count_in_accum: 0.0,
+    rec_start_tick: signals::signal(0),
+    tracks_auto_dragging: false,
     typing_keys_open: signals::signal(false),
     tool_mode: signals::signal(0),
     selected_track_id: signals::signal(0),
@@ -580,22 +602,168 @@ pub fn DawState::seek_to_tick(self : DawState, tick : Int) -> Unit {
 
 pub fn DawState::toggle_record(self : DawState) -> Unit {
   if self.recording.untracked() {
+    let in_count_in = self.count_in_beats_left.untracked() > 0
+    self.count_in_beats_left.set(0)
+    self.count_in_accum = 0.0
     self.recording.set(false)
     self.playing.set(false)
+    let _ = self.worker.send(mujica_synth::Cmd::EnginePause)
+    let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+    if in_count_in {
+      self.status_msg.set("Count-in cancelled")
+      return
+    }
     let tid = self.selected_track_id.untracked()
     let prev_n = self.project_val.notes.length()
-    match self.recorder.finish_into_project(self.frame_clock, self.project_val, tid, punch_in_secs=self.pos_secs.untracked()) {
+    let punch_secs = mujica_midi::project_tick_to_secs(self.project_val, self.rec_start_tick.untracked())
+    match self.recorder.finish_into_project(self.frame_clock, self.project_val, tid, punch_in_secs=punch_secs) {
       Some(merged) => {
         let added_n = merged.notes.length() - prev_n
-        self.apply_edit(merged, "Recorded \{added_n} MIDI notes to Track \{tid + 1}")
+        self.apply_edit(merged, "Recorded \{added_n} MIDI note(s) to Track \{tid + 1}")
       }
       None => self.status_msg.set("Recording stopped (0 notes captured)")
     }
   } else {
-    self.recorder.start(self.frame_clock)
+    let start_tick = mujica_midi::project_secs_to_tick(self.project_val, self.pos_secs.untracked())
+    self.rec_start_tick.set(if start_tick < 0 { 0 } else { start_tick })
     self.recording.set(true)
-    self.playing.set(true)
-    self.status_msg.set("Recording MIDI on Track \{self.selected_track_id.untracked() + 1}...")
+    if self.count_in_on.untracked() {
+      let beats = if self.project_val.time_sig_num > 0 { self.project_val.time_sig_num } else { 4 }
+      self.count_in_beats_left.set(beats)
+      self.count_in_accum = 0.0
+      self.playing.set(false)
+      let _ = self.worker.send(mujica_synth::Cmd::MetronomeClick(true))
+      self.status_msg.set("Count-in: 1 / \{beats}...")
+    } else {
+      self.recorder.start(self.frame_clock)
+      self.playing.set(true)
+      let _ = self.worker.send(mujica_synth::Cmd::EnginePlay(self.pos_secs.untracked()))
+      self.status_msg.set("● Recording MIDI on Track \{self.selected_track_id.untracked() + 1}...")
+    }
+  }
+}
+
+// --- Wave 2 (v0.6.0): Automation Curves, Section Markers & Smart Tempo Tap ---
+
+pub fn automation_cc_label(cc : Int) -> String {
+  if cc == mujica_midi::cc_volume {
+    "Volume (CC7)"
+  } else if cc == mujica_midi::cc_pan {
+    "Pan (CC10)"
+  } else if cc == mujica_midi::cc_expression {
+    "Expression (CC11)"
+  } else {
+    "Sustain (CC64)"
+  }
+}
+
+pub fn DawState::toggle_automation(self : DawState) -> Unit {
+  let next = !self.show_automation.untracked()
+  self.show_automation.set(next)
+  let cc = self.automation_cc.untracked()
+  self.status_msg.set(if next { "Automation ON · \{automation_cc_label(cc)} (drag on track lanes)" } else { "Automation hidden" })
+}
+
+pub fn DawState::set_automation_cc(self : DawState, cc : Int) -> Unit {
+  self.automation_cc.set(cc)
+  if !self.show_automation.untracked() {
+    self.show_automation.set(true)
+  }
+  self.status_msg.set("Automation lane: \{automation_cc_label(cc)}")
+}
+
+pub fn DawState::clear_selected_automation(self : DawState) -> Unit {
+  let tid = self.selected_track_id.untracked()
+  let cc = self.automation_cc.untracked()
+  let next = mujica_midi::clear_track_automation(self.project_val, tid, cc)
+  self.apply_edit(next, "Cleared \{automation_cc_label(cc)} on Track \{tid + 1}")
+}
+
+pub fn DawState::toggle_markers(self : DawState) -> Unit {
+  let next = !self.show_markers.untracked()
+  self.show_markers.set(next)
+  self.status_msg.set(if next { "Section Markers visible (\{self.project_val.markers.length()} markers)" } else { "Section Markers hidden" })
+}
+
+pub fn DawState::add_marker_at(self : DawState, tick : Int) -> Unit {
+  let proj = self.project_val
+  let count = proj.markers.length()
+  let label = match count % 6 {
+    0 => "Intro"
+    1 => "Theme A"
+    2 => "Verse"
+    3 => "Chorus"
+    4 => "Bridge"
+    _ => "Coda"
+  }
+  let name = if count < 6 { label } else { "Section \{count + 1}" }
+  let next = mujica_midi::add_marker(proj, tick, name, count % 5)
+  self.show_markers.set(true)
+  self.apply_edit(next, "Added Marker '\{name}' at \{mujica_midi::format_bar_beat(proj, tick)}")
+}
+
+pub fn DawState::add_marker_at_playhead(self : DawState) -> Unit {
+  let proj = self.project_val
+  let ppq = if proj.ppq > 0 { proj.ppq } else { 480 }
+  let raw = mujica_midi::project_secs_to_tick(proj, self.pos_secs.untracked())
+  let snapped = ((raw + ppq / 2) / ppq) * ppq
+  self.add_marker_at(if snapped < 0 { 0 } else { snapped })
+}
+
+pub fn DawState::jump_next_marker(self : DawState) -> Unit {
+  let proj = self.project_val
+  let cur = mujica_midi::project_secs_to_tick(proj, self.pos_secs.untracked())
+  match mujica_midi::next_marker_tick(proj, cur) {
+    Some(t) => {
+      self.seek_to_tick(t)
+      self.status_msg.set("Jumped to Marker at \{mujica_midi::format_bar_beat(proj, t)}")
+    }
+    None => self.status_msg.set("No later marker")
+  }
+}
+
+pub fn DawState::jump_prev_marker(self : DawState) -> Unit {
+  let proj = self.project_val
+  let cur = mujica_midi::project_secs_to_tick(proj, self.pos_secs.untracked())
+  match mujica_midi::prev_marker_tick(proj, cur) {
+    Some(t) => {
+      self.seek_to_tick(t)
+      self.status_msg.set("Jumped to Marker at \{mujica_midi::format_bar_beat(proj, t)}")
+    }
+    None => self.seek_to_tick(0)
+  }
+}
+
+pub fn DawState::tap_smart_tempo(self : DawState) -> Unit {
+  let now = self.frame_clock
+  if self.smart_tempo_taps.length() > 0 {
+    let last = self.smart_tempo_taps[self.smart_tempo_taps.length() - 1]
+    if now - last > 2.5 || now <= last {
+      self.smart_tempo_taps.clear()
+    }
+  }
+  self.smart_tempo_taps.push(now)
+  if self.smart_tempo_taps.length() > 8 {
+    let trimmed : Array[Double] = []
+    let mut i = self.smart_tempo_taps.length() - 8
+    while i < self.smart_tempo_taps.length() {
+      trimmed.push(self.smart_tempo_taps[i])
+      i += 1
+    }
+    self.smart_tempo_taps.clear()
+    let mut j = 0
+    while j < trimmed.length() {
+      self.smart_tempo_taps.push(trimmed[j])
+      j += 1
+    }
+  }
+  match mujica_midi::smart_tempo_from_taps(self.smart_tempo_taps) {
+    Some(bpm) => {
+      let rounded = bpm.round()
+      let next = mujica_midi::set_project_bpm(self.project_val, rounded)
+      self.apply_edit(next, "Smart Tempo: \{rounded.to_int()} BPM (\{self.smart_tempo_taps.length()} taps)")
+    }
+    None => self.status_msg.set("Smart Tempo: tap again on the beat...")
   }
 }
 
@@ -1075,6 +1243,35 @@ pub fn DawState::bounce_wav(self : DawState) -> Unit {
 
 pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
   self.frame_clock = self.frame_clock + dt
+
+  // 1234 Count-in state machine before punching into live MIDI recording
+  let ci_left = self.count_in_beats_left.untracked()
+  if ci_left > 0 {
+    let bpm = if self.bpm_val.untracked() > 20.0 { self.bpm_val.untracked() } else { 120.0 }
+    let beat_dur = 60.0 / bpm
+    self.count_in_accum = self.count_in_accum + dt
+    if self.count_in_accum >= beat_dur {
+      self.count_in_accum = self.count_in_accum - beat_dur
+      let rem = ci_left - 1
+      self.count_in_beats_left.set(rem)
+      if rem > 0 {
+        let beats = if self.project_val.time_sig_num > 0 { self.project_val.time_sig_num } else { 4 }
+        let cur_b = beats - rem + 1
+        let _ = self.worker.send(mujica_synth::Cmd::MetronomeClick(false))
+        self.status_msg.set("Count-in: \{cur_b} / \{beats}...")
+      } else {
+        // Punch into live recording right on the downbeat!
+        self.recorder.start(self.frame_clock)
+        self.playing.set(true)
+        let _ = self.worker.send(mujica_synth::Cmd::EnginePlay(self.pos_secs.untracked()))
+        if self.metronome_on.untracked() {
+          let _ = self.worker.send(mujica_synth::Cmd::MetronomeClick(true))
+        }
+        self.status_msg.set("● Recording MIDI on Track \{self.selected_track_id.untracked() + 1}...")
+      }
+    }
+    return
+  }
 
   if !self.engine_native.untracked() {
     let mp = self.master_peak.untracked()

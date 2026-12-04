@@ -51,6 +51,8 @@ fn main() -> Int {
     initial_library_open: false,
     initial_editor_open: true,
     initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: true,
     demo_vst_slot0: "Kontakt 8",
   }
   if !render_shot("\{out_dir}/01-daw-tracks-roll.png", cfg1, 1440.0, 860.0) {
@@ -68,6 +70,8 @@ fn main() -> Int {
     initial_library_open: true,
     initial_editor_open: true,
     initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: true,
     demo_vst_slot0: "Kontakt 8",
   }
   if !render_shot("\{out_dir}/02-daw-vst-mixer.png", cfg2, 1440.0, 860.0) {
@@ -85,6 +89,8 @@ fn main() -> Int {
     initial_library_open: false,
     initial_editor_open: true,
     initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: true,
     demo_vst_slot0: "",
   }
   if !render_shot("\{out_dir}/03-daw-events.png", cfg3, 1440.0, 860.0) {
@@ -102,6 +108,8 @@ fn main() -> Int {
     initial_library_open: false,
     initial_editor_open: false,
     initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: false,
     demo_vst_slot0: "Kontakt 8",
   }
   if !render_shot("\{out_dir}/04-daw-perform.png", cfg4, 1440.0, 860.0) {
@@ -119,6 +127,8 @@ fn main() -> Int {
     initial_library_open: false,
     initial_editor_open: true,
     initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: true,
     demo_vst_slot0: "Kontakt 8",
   }
   if !render_shot("\{out_dir}/05-daw-step-sequencer.png", cfg5, 1440.0, 860.0) {
@@ -136,9 +146,30 @@ fn main() -> Int {
     initial_library_open: false,
     initial_editor_open: true,
     initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: true,
     demo_vst_slot0: "Kontakt 8",
   }
   if !render_shot("\{out_dir}/06-daw-score.png", cfg6, 1440.0, 860.0) {
+    failed += 1
+  }
+
+  // 7. v0.6.0 Automation Curves + Section Markers + Piano Roll CC Lane
+  let cfg7 = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_midi::StageTheme::Obsidian,
+    initial_main_view: 0,
+    initial_editor_tab: 1,
+    initial_pos_secs: 2.35,
+    initial_inspector_open: true,
+    initial_library_open: false,
+    initial_editor_open: true,
+    initial_playing: false,
+    initial_show_automation: true,
+    initial_show_markers: true,
+    demo_vst_slot0: "Kontakt 8",
+  }
+  if !render_shot("\{out_dir}/07-daw-automation-markers.png", cfg7, 1440.0, 860.0) {
     failed += 1
   }
 

@@ -1,12 +1,12 @@
 [package]
 name = "mujica_app"
-version = "0.5.0"
+version = "0.6.0"
 license = "MIT"
 
 [dependencies]
 mujica_ui = { path = "../mujica_ui" }
-mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.5.0" }
-mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.5.0" }
+mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.6.0" }
+mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.6.0" }
 proc = { git = "https://github.com/AFK-surf/pion.git", rev = "8831d5dd9b127f54a093269c18d185ae8d88ff4c", subdir = "std/proc" }
 host = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/host" }
 hostapi = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/hostapi" }

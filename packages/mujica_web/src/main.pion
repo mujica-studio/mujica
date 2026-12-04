@@ -49,6 +49,8 @@ fn main() -> Unit {
     initial_library_open: ui::env("lib") == "1",
     initial_editor_open: ui::env("dock") != "0",
     initial_playing: false,
+    initial_show_automation: ui::env("auto") == "1",
+    initial_show_markers: ui::env("markers") != "0",
     demo_vst_slot0: "",
   }
   ui::run(

@@ -113,7 +113,29 @@ pub fn build_control_bar(parent : view::View, s : DawState) -> Unit {
         rigid
         ref_view={fn(lcd : view::View) {
           let _ = <ui::Col in={lcd} gap={1.0} rigid>
-            <ui::Text text_by={fn() { format_bbdt(s.project(), s.pos_secs.get()) }} size={12.5} weight={600} color={c_text} />
+            <ui::Text
+              text_by={fn() {
+                let ci = s.count_in_beats_left.get()
+                if ci > 0 {
+                  "COUNT-IN \{ci}"
+                } else if s.recording.get() {
+                  "● REC  " + format_bbdt(s.project(), s.pos_secs.get())
+                } else {
+                  format_bbdt(s.project(), s.pos_secs.get())
+                }
+              }}
+              size={12.5}
+              weight={600}
+              color_by={fn() {
+                if s.count_in_beats_left.get() > 0 {
+                  c_solo
+                } else if s.recording.get() {
+                  c_record
+                } else {
+                  c_text
+                }
+              }}
+            />
             <ui::Text text="BAR · BEAT · DIV · TICK" size={8.0} weight={500} color={c_text_dim} />
           </ui::Col>
           daw_vsep(lcd, h=22.0)
@@ -210,9 +232,9 @@ pub fn build_toolbar(parent : view::View, s : DawState) -> Unit {
       daw_toolbar_item(p, "Undo", fn() { s.undo() })
       daw_toolbar_item(p, "Redo", fn() { s.redo() })
       daw_vsep(p, h=14.0)
-      daw_toolbar_item(p, "Automation", fn() { () }, dimmed=true)
-      daw_toolbar_item(p, "Smart Tempo", fn() { () }, dimmed=true)
-      daw_toolbar_item(p, "Markers", fn() { () }, dimmed=true)
+      daw_toolbar_item(p, "Automation", fn() { s.toggle_automation() }, active_by=fn() { s.show_automation.get() })
+      daw_toolbar_item(p, "Smart Tempo", fn() { s.tap_smart_tempo() })
+      daw_toolbar_item(p, "Markers", fn() { s.toggle_markers() }, active_by=fn() { s.show_markers.get() })
 
       let _ = <ui::Box in={p} grow={1.0} />
 
@@ -267,7 +289,7 @@ pub fn build_status_bar(parent : view::View, s : DawState) -> Unit {
     <ui::Text
       text_by={fn() {
         let u = s.undo_label.get()
-        if u != "" { "Last: \{u}" } else { "Mujica Studio v0.5.0" }
+        if u != "" { "Last: \{u}" } else { "Mujica Studio v0.6.0" }
       }}
       size={10.0}
       weight={400}
