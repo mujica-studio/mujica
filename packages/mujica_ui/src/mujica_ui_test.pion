@@ -223,3 +223,49 @@ test "daw_v06_automation_markers_smart_tempo_count_in_recording" {
   worker.close()
   t.dispose()
 }
+
+test "daw_v07_multitrack_vst_rack_stems_and_video_export" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // 1. Open VST Library via Inspector "+ Add VST" and load Kontakt 8 + Pianoteq 8 into Track 1 rack
+  t.click(view::Role::Button, label="+ Add VST")
+  t.frame(ms=16.0)
+  t.click(view::Role::Button, label="Kontakt 8")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Kontakt 8 · S1").is_some(), "Kontakt 8 added to Track 1 plugin rack on Slot 1")
+
+  t.click(view::Role::Button, label="Pianoteq 8")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Pianoteq 8 · S2").is_some(), "Pianoteq 8 added to Track 1 plugin rack on Slot 2")
+
+  // 2. Toggle bypass on Slot 1 & verify status
+  t.click(view::Role::Button, label="Bypass Slot 1")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Bypassed Kontakt 8").is_some(), "Slot 1 bypassed via rack button")
+
+  // 3. Remove Slot 2 & verify unload
+  t.click(view::Role::Button, label="Remove Slot 2")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Removed Pianoteq 8").is_some(), "Slot 2 removed from rack")
+
+  // 4. Trigger 24-bit per-track Stems WAV export + 1080p Performance Video export
+  t.click(view::Role::Button, label="Stems")
+  t.frame(ms=16.0)
+  debug_assert(t.find("24-bit WAV").is_some(), "Stems 24-bit WAV export triggered")
+
+  t.click(view::Role::Button, label="Video")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Performance Video").is_some() || t.find("1080p").is_some(), "1080p Performance Video export triggered")
+
+  worker.close()
+  t.dispose()
+}

@@ -173,5 +173,24 @@ fn main() -> Int {
     failed += 1
   }
 
+  // 8. v0.7.0 Multi-Track VST3 Plugin Rack + Library + Mixer + Stems & Video Export Toolbar
+  let cfg8 = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_midi::StageTheme::Obsidian,
+    initial_main_view: 0,
+    initial_editor_tab: 0,
+    initial_pos_secs: 2.35,
+    initial_inspector_open: true,
+    initial_library_open: true,
+    initial_editor_open: true,
+    initial_playing: false,
+    initial_show_automation: true,
+    initial_show_markers: true,
+    demo_vst_slot0: "Kontakt 8",
+  }
+  if !render_shot("\{out_dir}/08-daw-vst-rack-export.png", cfg8, 1440.0, 860.0) {
+    failed += 1
+  }
+
   if failed > 0 { 1 } else { 0 }
 }

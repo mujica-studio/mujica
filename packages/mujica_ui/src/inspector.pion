@@ -516,15 +516,15 @@ pub fn build_inspector_drawer(parent : view::View, s : DawState) -> Unit {
 
       daw_hsep(col)
 
-      // Track Section + VST Editor / Library Controls
+      // Track Section + Multi-Track VST3/VST2 Plugin Rack (v0.7.0)
       let _ = <ui::Col in={col} pad_x={8.0} pad_y={7.0} gap={4.0} rigid ref_view={fn(p : view::View) {
         let _ = <ui::Row in={p} align={.Middle}>
-          <ui::Text text="TRACK" size={9.5} weight={700} color={c_text_sec} />
+          <ui::Text text="TRACK · PLUGIN RACK" size={9.5} weight={700} color={c_text_sec} />
           <ui::Box grow={1.0} />
           <ui::Text
             text_by={fn() {
               let tr = s.selected_track()
-              "Ch \{tr.channel + 1}"
+              "Ch \{tr.channel + 1} · \{tr.plugins.length()}/4"
             }}
             size={9.5}
             weight={500}
@@ -534,15 +534,133 @@ pub fn build_inspector_drawer(parent : view::View, s : DawState) -> Unit {
         daw_param_row(p, "Instrument", fn() { s.track_inst_label(s.selected_track_id.get()) }, on_press=fn() {
           s.library_open.set(true)
         })
+
+        // Per-track VST3/VST2 Plugin Rack (up to 4 slots with [B] bypass, [UI] editor, [x] remove)
+        let _ = <ui::Col in={p} gap={3.0} rigid ref_view={fn(rack_p : view::View) {
+          let mut ridx = 0
+          while ridx < 4 {
+            let slot_r = ridx
+            let _ = <ui::Row
+              in={rack_p}
+              height={21.0}
+              pad_x={4.0}
+              gap={4.0}
+              align={.Middle}
+              radius={2.0}
+              border_width={1.0}
+              border_color={c_line}
+              bg_by={fn() {
+                let tr = s.selected_track()
+                if slot_r < tr.plugins.length() && tr.plugins[slot_r].bypassed {
+                  c_field
+                } else {
+                  c_inst_plugin_bg
+                }
+              }}
+              shown_by={fn() { s.selected_track().plugins.length() > slot_r }}
+              rigid
+            >
+              // [B] Bypass toggle
+              <ui::Box
+                width={18.0}
+                height={15.0}
+                center
+                radius={2.0}
+                bg_by={fn() {
+                  let tr = s.selected_track()
+                  if slot_r < tr.plugins.length() && tr.plugins[slot_r].bypassed {
+                    c_solo_bg
+                  } else {
+                    c_play_bg
+                  }
+                }}
+                on_press={fn() { s.toggle_track_plugin_bypass(s.selected_track_id.untracked(), slot_r) }}
+                ref_view={fn(v : view::View) {
+                  let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label="Bypass Slot \{slot_r + 1}"))))
+                }}
+                rigid
+              >
+                <ui::Text
+                  text="B"
+                  size={8.5}
+                  weight={700}
+                  color_by={fn() {
+                    let tr = s.selected_track()
+                    if slot_r < tr.plugins.length() && tr.plugins[slot_r].bypassed {
+                      c_solo
+                    } else {
+                      c_play
+                    }
+                  }}
+                />
+              </ui::Box>
+
+              // Plugin name + engine slot index
+              <ui::Box grow={1.0} clip>
+                <ui::Text
+                  text_by={fn() {
+                    let tr = s.selected_track()
+                    if slot_r < tr.plugins.length() {
+                      let ps = tr.plugins[slot_r]
+                      "\{ps.name} · S\{ps.slot_idx}"
+                    } else {
+                      ""
+                    }
+                  }}
+                  size={9.5}
+                  weight={600}
+                  color_by={fn() {
+                    let tr = s.selected_track()
+                    if slot_r < tr.plugins.length() && tr.plugins[slot_r].bypassed {
+                      c_text_dim
+                    } else {
+                      c_inst_plugin
+                    }
+                  }}
+                />
+              </ui::Box>
+
+              // [UI] Open native VST editor window
+              <ui::Box
+                width={20.0}
+                height={15.0}
+                center
+                radius={2.0}
+                bg={c_head}
+                on_press={fn() { s.open_track_plugin_editor(s.selected_track_id.untracked(), slot_r) }}
+                ref_view={fn(v : view::View) {
+                  let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label="UI Slot \{slot_r + 1}"))))
+                }}
+                rigid
+              >
+                <ui::Text text="UI" size={8.0} weight={700} color={c_text_sec} />
+              </ui::Box>
+
+              // [x] Remove / unload plugin
+              <ui::Box
+                width={16.0}
+                height={15.0}
+                center
+                radius={2.0}
+                bg={c_head}
+                on_press={fn() { s.remove_track_plugin(s.selected_track_id.untracked(), slot_r) }}
+                ref_view={fn(v : view::View) {
+                  let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label="Remove Slot \{slot_r + 1}"))))
+                }}
+                rigid
+              >
+                <ui::Text text="×" size={9.5} weight={700} color={c_text_dim} />
+              </ui::Box>
+            </ui::Row>
+            ridx += 1
+          }
+        }} />
+
         let _ = <ui::Row in={p} gap={5.0} rigid ref_view={fn(brow : view::View) {
           daw_btn(
             brow,
             "Open Editor",
-            fn() {
-              let tid = s.selected_track_id.untracked()
-              let _ = s.worker.send(mujica_synth::Cmd::EngineOpenPluginEditor(tid))
-              s.status_msg.set("Requested VST plugin UI window for Track \{tid + 1}")
-            },
+            fn() { s.open_track_plugin_editor(s.selected_track_id.untracked(), 0) },
             active_by=fn() { s.track_is_vst(s.selected_track_id.get()) },
             accent_bg=c_inst_plugin_bg,
             accent_fg=c_inst_plugin,
@@ -551,8 +669,11 @@ pub fn build_inspector_drawer(parent : view::View, s : DawState) -> Unit {
           )
           daw_btn(
             brow,
-            "Library",
-            fn() { s.library_open.set(!s.library_open.untracked()) },
+            "+ Add VST",
+            fn() {
+              s.library_tab.set(0)
+              s.library_open.set(true)
+            },
             height=21.0,
             pad_x=8.0,
           )

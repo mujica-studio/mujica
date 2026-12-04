@@ -39,22 +39,22 @@ subdir = "std/json"
 [[package]]
 name = "mujica_midi"
 git = "https://github.com/mujica-studio/midi.git"
-ref = "tag:v0.6.0"
-rev = "0f5afcd430a75bf176dfd0ccefeaba2ff2b27f04"
+ref = "tag:v0.7.0"
+rev = "a5d75b0838147dc40eb4ad5826c1feab20d28531"
 subdir = ""
 
 [[package]]
 name = "mujica_stage"
 git = "https://github.com/mujica-studio/stage.git"
-ref = "tag:v0.6.0"
-rev = "ede165e0c95327dd3b4b2f1bfb09c9784c3f84bd"
+ref = "tag:v0.7.0"
+rev = "8f76b092824a1b6cf62618cd5dcc6fe923cf81a0"
 subdir = ""
 
 [[package]]
 name = "mujica_synth"
 git = "https://github.com/mujica-studio/synth.git"
-ref = "tag:v0.6.0"
-rev = "f418f5d97125e8c3b7e3a96dd6f4805048a6037e"
+ref = "tag:v0.7.0"
+rev = "7fa7016d0f62aac842d5dfdc06be0791159acefc"
 subdir = ""
 
 [[package]]

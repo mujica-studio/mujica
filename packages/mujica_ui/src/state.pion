@@ -166,7 +166,14 @@ pub fn DawState::new(
   config : StudioConfig,
   worker : ui::Worker[mujica_synth::Cmd, mujica_synth::Ev],
 ) -> DawState {
-  let demo = mujica_midi::demo_by_index(config.initial_demo)
+  let mut demo = mujica_midi::demo_by_index(config.initial_demo)
+  if config.demo_vst_slot0 != "" {
+    demo = mujica_midi::project_add_track_plugin(
+      demo, 0, config.demo_vst_slot0,
+      "C:/Program Files/Common Files/VST3/\{config.demo_vst_slot0}.vst3",
+      "vst3", 1,
+    )
+  }
   let init_reg = if demo.regions.length() > 0 { demo.regions[0].id } else { -1 }
   let init_note = if demo.notes.length() > 0 { demo.notes[0].id } else { -1 }
   let init_inst_names : Array[String] = []
@@ -1093,14 +1100,116 @@ pub fn DawState::set_master_volume(self : DawState, vol : Int) -> Unit {
   let _ = self.worker.send(mujica_synth::Cmd::MasterVolume(v))
 }
 
+pub fn DawState::recount_active_plugins(self : DawState) -> Unit {
+  let mut count = 0
+  let mut ti = 0
+  while ti < self.project_val.tracks.length() {
+    let plugs = self.project_val.tracks[ti].plugins
+    let mut pi = 0
+    while pi < plugs.length() {
+      if !plugs[pi].bypassed { count += 1 }
+      pi += 1
+    }
+    ti += 1
+  }
+  self.engine_active_plugins.set(count)
+}
+
 pub fn DawState::load_vst_on_selected(self : DawState, name : String, path : String) -> Unit {
   let tid = self.selected_track_id.untracked()
+  let slot_idx = mujica_midi::project_next_free_engine_slot(self.project_val)
+  let next = mujica_midi::project_add_track_plugin(self.project_val, tid, name, path, "vst3", slot_idx)
   self.ensure_track_inst_slots(tid + 1)
   self.track_inst_names[tid] = name
   self.track_inst_is_vst[tid] = true
   self.library_ver.set(self.library_ver.untracked() + 1)
-  let _ = self.worker.send(mujica_synth::Cmd::EngineLoadPlugin(tid, path))
-  self.status_msg.set("Loading VST \{name} on Track \{tid + 1}...")
+  let _ = self.worker.send(mujica_synth::Cmd::EngineLoadPlugin(slot_idx, path))
+  self.apply_edit(next, "Loaded VST \{name} -> Track \{tid + 1} [Slot \{slot_idx}]")
+  self.recount_active_plugins()
+}
+
+pub fn DawState::toggle_track_plugin_bypass(self : DawState, track_id : Int, rack_idx : Int) -> Unit {
+  let mut slot_idx = 0
+  let mut pname = "Plugin"
+  let mut was_byp = false
+  let mut found = false
+  let mut ti = 0
+  while ti < self.project_val.tracks.length() {
+    let tr = self.project_val.tracks[ti]
+    if tr.id == track_id && rack_idx >= 0 && rack_idx < tr.plugins.length() {
+      let ps = tr.plugins[rack_idx]
+      slot_idx = ps.slot_idx
+      pname = ps.name
+      was_byp = ps.bypassed
+      found = true
+      break
+    }
+    ti += 1
+  }
+  if !found { return }
+  let next = mujica_midi::project_toggle_track_plugin_bypass(self.project_val, track_id, rack_idx)
+  let _ = self.worker.send(mujica_synth::Cmd::EngineSetSlotBypass(slot_idx, !was_byp))
+  let verb = if !was_byp { "Bypassed" } else { "Enabled" }
+  self.apply_edit(next, "\{verb} \{pname} [Slot \{slot_idx}]")
+  self.recount_active_plugins()
+}
+
+pub fn DawState::open_track_plugin_editor(self : DawState, track_id : Int, rack_idx : Int) -> Unit {
+  let mut ti = 0
+  while ti < self.project_val.tracks.length() {
+    let tr = self.project_val.tracks[ti]
+    if tr.id == track_id && rack_idx >= 0 && rack_idx < tr.plugins.length() {
+      let ps = tr.plugins[rack_idx]
+      let _ = self.worker.send(mujica_synth::Cmd::EngineOpenPluginEditor(ps.slot_idx))
+      self.status_msg.set("Opening VST editor: \{ps.name} [Slot \{ps.slot_idx}]")
+      return
+    }
+    ti += 1
+  }
+  let _ = self.worker.send(mujica_synth::Cmd::EngineOpenPluginEditor(track_id))
+  self.status_msg.set("Requested VST plugin UI window for Track \{track_id + 1}")
+}
+
+pub fn DawState::remove_track_plugin(self : DawState, track_id : Int, rack_idx : Int) -> Unit {
+  let mut slot_idx = 0
+  let mut pname = "Plugin"
+  let mut found = false
+  let mut ti = 0
+  while ti < self.project_val.tracks.length() {
+    let tr = self.project_val.tracks[ti]
+    if tr.id == track_id && rack_idx >= 0 && rack_idx < tr.plugins.length() {
+      let ps = tr.plugins[rack_idx]
+      slot_idx = ps.slot_idx
+      pname = ps.name
+      found = true
+      break
+    }
+    ti += 1
+  }
+  if !found { return }
+  let _ = self.worker.send(mujica_synth::Cmd::EngineUnloadSlot(slot_idx))
+  let next = mujica_midi::project_remove_track_plugin(self.project_val, track_id, rack_idx)
+  self.ensure_track_inst_slots(track_id + 1)
+  let mut still_vst = false
+  let mut next_name = "Acoustic Grand Piano"
+  ti = 0
+  while ti < next.tracks.length() {
+    if next.tracks[ti].id == track_id {
+      if next.tracks[ti].plugins.length() > 0 {
+        still_vst = true
+        next_name = next.tracks[ti].plugins[0].name
+      } else {
+        next_name = mujica_midi::gm_program_name(next.tracks[ti].channel, next.tracks[ti].program)
+      }
+      break
+    }
+    ti += 1
+  }
+  self.track_inst_names[track_id] = next_name
+  self.track_inst_is_vst[track_id] = still_vst
+  self.library_ver.set(self.library_ver.untracked() + 1)
+  self.apply_edit(next, "Removed \{pname} from Track \{track_id + 1}")
+  self.recount_active_plugins()
 }
 
 pub fn DawState::load_soundfont_on_selected(self : DawState, name : String, path : String) -> Unit {
@@ -1239,6 +1348,24 @@ pub fn DawState::bounce_wav(self : DawState) -> Unit {
     let json = mujica_midi::encode_project_json(self.project_val)
     let _ = self.worker.send(mujica_synth::Cmd::ExportWavJson(json, 48000))
   }
+}
+
+pub fn DawState::bounce_stems(self : DawState) -> Unit {
+  let json = mujica_midi::encode_project_json(self.project_val)
+  let _ = self.worker.send(mujica_synth::Cmd::EngineBounceStems("mujica-stems-24bit", json, 48000, true))
+  self.status_msg.set("Exporting \{self.project_val.tracks.length()} 24-bit WAV stems + Master -> mujica-stems-24bit/")
+}
+
+pub fn DawState::export_video(self : DawState) -> Unit {
+  let theme_str = match self.theme_idx.untracked() {
+    1 => "concert"
+    2 => "ember"
+    3 => "aurora"
+    _ => "obsidian"
+  }
+  let aspect_str = if self.aspect_idx.untracked() == 1 { "9:16" } else { "16:9" }
+  let _ = self.worker.send(mujica_synth::Cmd::EngineExportVideo("mujica-performance-1080p.mp4", theme_str, "1080p", aspect_str, 60))
+  self.status_msg.set("Exporting 1080p 60fps Video (\{theme_str} · \{aspect_str}) -> mujica-performance-1080p.mp4")
 }
 
 pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {

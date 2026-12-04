@@ -241,7 +241,8 @@ pub fn build_toolbar(parent : view::View, s : DawState) -> Unit {
       let _ = <ui::Text in={p} text="EXPORT" size={9.5} weight={600} color={c_text_dim} />
       daw_toolbar_item(p, "MIDI", fn() { s.export_midi() })
       daw_toolbar_item(p, "Bounce WAV", fn() { s.bounce_wav() })
-      daw_toolbar_item(p, "Video", fn() { s.status_msg.set("Video MP4 render queued via engine") }, dimmed=true)
+      daw_toolbar_item(p, "Stems", fn() { s.bounce_stems() })
+      daw_toolbar_item(p, "Video", fn() { s.export_video() })
     }}
   />
 }
@@ -289,7 +290,7 @@ pub fn build_status_bar(parent : view::View, s : DawState) -> Unit {
     <ui::Text
       text_by={fn() {
         let u = s.undo_label.get()
-        if u != "" { "Last: \{u}" } else { "Mujica Studio v0.6.0" }
+        if u != "" { "Last: \{u}" } else { "Mujica Studio v0.7.0" }
       }}
       size={10.0}
       weight={400}

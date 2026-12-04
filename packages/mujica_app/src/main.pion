@@ -51,8 +51,10 @@ fn run_engine_e2e(world : World) -> Int {
   let engine_bin = resolve_engine_bin()
   let wav_path = {
     let e = ui::env("MUJICA_E2E_WAV")
-    if e != "" { e } else { "mujica-e2e-24bit.wav" }
+    if e != "" { e } else { "/tmp/mujica-e2e-24bit.wav" }
   }
+  let stems_dir = "/tmp/mujica-e2e-stems"
+  let video_path = "/tmp/mujica-e2e-stage-1080p.png"
   let opts = proc::spawn_options()
   let child = match proc::child_spawn(world, [engine_bin], opts) {
     Ok(c) => c
@@ -68,12 +70,16 @@ fn run_engine_e2e(world : World) -> Int {
   let mut ready_sfs = 0
   let mut got_meter = false
   let mut got_bounce_ok = false
+  let mut got_stems_ok = false
+  let mut got_video_ok = false
   let mut sent_timeline = false
-  let mut sent_bounce = false
+  let mut sent_exports = false
   let mut sent_shutdown = false
+  let demo = mujica_midi::demo_by_index(0)
+  let demo_json = mujica_midi::encode_project_json(demo)
 
   let mut ticks = 0
-  while ticks < 240 {
+  while ticks < 320 {
     match proc::child_read_stdout_timeout(world, child, 16384, 50) {
       Ok(proc::ReadChunk::Data(bytes)) => {
         acc = acc + bytes.to_string()
@@ -90,9 +96,7 @@ fn run_engine_e2e(world : World) -> Int {
               hostapi::log("E2E READY: out=\{out} sr=\{sr} plugins=\{plugins.length()} sfs=\{sfs.length()} def=\{def_sf}")
               if !sent_timeline {
                 sent_timeline = true
-                let demo = mujica_midi::demo_by_index(0)
-                let json = mujica_midi::encode_project_json(demo)
-                match mujica_synth::encode_engine_cmd(1, mujica_synth::Cmd::EngineLoadProjectJson(json)) {
+                match mujica_synth::encode_engine_cmd(1, mujica_synth::Cmd::EngineLoadProjectJson(demo_json)) {
                   Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
                   None => ()
                 }
@@ -106,9 +110,21 @@ fn run_engine_e2e(world : World) -> Int {
               if !got_meter && (playing || dur > 0.0) {
                 got_meter = true
                 hostapi::log("E2E METER: playing=\{playing} pos=\{pos} dur=\{dur} peak=\{peak}")
-                if !sent_bounce {
-                  sent_bounce = true
+                if !sent_exports {
+                  sent_exports = true
                   match mujica_synth::encode_engine_cmd(3, mujica_synth::Cmd::EnginePause) {
+                    Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
+                    None => ()
+                  }
+                  match mujica_synth::encode_engine_cmd(10, mujica_synth::Cmd::MetronomeClick(true)) {
+                    Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
+                    None => ()
+                  }
+                  match mujica_synth::encode_engine_cmd(11, mujica_synth::Cmd::EngineSetSlotBypass(0, true)) {
+                    Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
+                    None => ()
+                  }
+                  match mujica_synth::encode_engine_cmd(12, mujica_synth::Cmd::EngineSetSlotBypass(0, false)) {
                     Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
                     None => ()
                   }
@@ -116,20 +132,30 @@ fn run_engine_e2e(world : World) -> Int {
                     Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
                     None => ()
                   }
+                  match mujica_synth::encode_engine_cmd(5, mujica_synth::Cmd::EngineBounceStems(stems_dir, demo_json, 48000, true)) {
+                    Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
+                    None => ()
+                  }
+                  match mujica_synth::encode_engine_cmd(6, mujica_synth::Cmd::EngineExportVideo(video_path, "obsidian", "1080p", "16:9", 60)) {
+                    Some(cmd_line) => write_ndjson_line(world, child, cmd_line)
+                    None => ()
+                  }
                 }
               }
             }
+            Some(mujica_synth::Ev::WavExported(_, _, summary)) => {
+              hostapi::log("E2E WAV: \{summary}")
+              got_bounce_ok = true
+            }
             Some(mujica_synth::Ev::StatusInfo(info)) => {
               hostapi::log("E2E INFO: \{info}")
-              if info.contains("wav") || info.contains("WAV") || info.contains("Bounced") || info.contains("samples") {
-                got_bounce_ok = true
-              }
+              if info.contains("Stems exported") { got_stems_ok = true }
+              if info.contains("Video exported") { got_video_ok = true }
             }
             _ => {
-              if line.contains("\"id\":4") && line.contains("\"ok\":true") {
-                got_bounce_ok = true
-                hostapi::log("E2E BOUNCE OK: \{line}")
-              }
+              if line.contains("\"id\":4") && line.contains("\"ok\":true") { got_bounce_ok = true }
+              if line.contains("\"id\":5") && line.contains("\"ok\":true") { got_stems_ok = true }
+              if line.contains("\"id\":6") && line.contains("\"ok\":true") { got_video_ok = true }
             }
           }
           i += 1
@@ -139,9 +165,9 @@ fn run_engine_e2e(world : World) -> Int {
       Ok(proc::ReadChunk::Eof) => break
       Err(_) => break
     }
-    if got_ready && got_meter && got_bounce_ok && !sent_shutdown {
+    if got_ready && got_meter && got_bounce_ok && got_stems_ok && got_video_ok && !sent_shutdown {
       sent_shutdown = true
-      let _ = proc::child_write_stdin_str(world, child, "{\"id\":5,\"cmd\":\"shutdown\"}\n")
+      let _ = proc::child_write_stdin_str(world, child, "{\"id\":99,\"cmd\":\"shutdown\"}\n")
       break
     }
     ticks += 1
@@ -149,11 +175,11 @@ fn run_engine_e2e(world : World) -> Int {
 
   let _ = proc::child_terminate_tree(world, child)
   proc::child_close(world, child)
-  if got_ready && got_meter && got_bounce_ok {
-    hostapi::log("E2E PASS: ready(sr=\{ready_sr}, sfs=\{ready_sfs}) + live meter + 24-bit WAV bounce (\{wav_path})")
+  if got_ready && got_meter && got_bounce_ok && got_stems_ok && got_video_ok {
+    hostapi::log("E2E PASS v0.7.0: ready(sr=\{ready_sr}, sfs=\{ready_sfs}) + meter + WAV(\{wav_path}) + Stems(\{stems_dir}) + Video(\{video_path})")
     0
   } else {
-    hostapi::log("E2E FAIL: ready=\{got_ready} meter=\{got_meter} bounce=\{got_bounce_ok}")
+    hostapi::log("E2E FAIL: ready=\{got_ready} meter=\{got_meter} bounce=\{got_bounce_ok} stems=\{got_stems_ok} video=\{got_video_ok}")
     1
   }
 }

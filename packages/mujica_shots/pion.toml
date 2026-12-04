@@ -1,12 +1,12 @@
 [package]
 name = "mujica_shots"
-version = "0.6.0"
+version = "0.7.0"
 license = "MIT"
 
 [dependencies]
 mujica_ui = { path = "../mujica_ui" }
-mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.6.0" }
-mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.6.0" }
+mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.7.0" }
+mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.7.0" }
 host = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/host" }
 film = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/film" }
 ui = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/ui" }
