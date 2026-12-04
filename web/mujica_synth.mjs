@@ -205,8 +205,32 @@ export function parseSoundFont2(arrayBuffer, fileName = "Custom.sf2") {
     });
   }
 
-  // Extract zones per instrument
+  // Extract zones per instrument (preserving SoundFont2 global zone inheritance & full AHDSR)
   const instZones = [];
+  const parseGenBag = (gens, g0, g1) => {
+    const z = {};
+    for (let gi = g0; gi < g1 && gi < gens.length; gi++) {
+      const g = gens[gi];
+      if (g.op === 8) z.initialFilterFc = g.i16;
+      else if (g.op === 17) z.pan = g.i16;
+      else if (g.op === 34) z.attackVolEnv = g.i16;
+      else if (g.op === 35) z.holdVolEnv = g.i16;
+      else if (g.op === 36) z.decayVolEnv = g.i16;
+      else if (g.op === 37) z.sustainVolEnv = g.i16;
+      else if (g.op === 38) z.releaseVolEnv = g.i16;
+      else if (g.op === 41) z.instId = g.i16 & 0xFFFF;
+      else if (g.op === 43) { z.keyLo = g.lo; z.keyHi = g.hi; }
+      else if (g.op === 44) { z.velLo = g.lo; z.velHi = g.hi; }
+      else if (g.op === 48) z.attenuation = g.i16;
+      else if (g.op === 51) z.coarseTune = g.i16;
+      else if (g.op === 52) z.fineTune = g.i16;
+      else if (g.op === 53) z.sampleId = g.i16 & 0xFFFF;
+      else if (g.op === 54) z.sampleModes = g.i16;
+      else if (g.op === 58) z.rootKey = g.i16;
+    }
+    return z;
+  };
+
   for (let ii = 0; ii + 1 < insts.length; ii++) {
     const b0 = insts[ii].bagIdx;
     const b1 = insts[ii + 1].bagIdx;
@@ -215,37 +239,30 @@ export function parseSoundFont2(arrayBuffer, fileName = "Custom.sf2") {
     for (let bi = b0; bi < b1 && bi + 1 < ibags.length; bi++) {
       const g0 = ibags[bi].genIdx;
       const g1 = ibags[bi + 1].genIdx;
-      const z = {
-        keyLo: 0,
-        keyHi: 127,
-        velLo: 0,
-        velHi: 127,
-        sampleId: -1,
-        rootKey: -1,
-        coarseTune: 0,
-        fineTune: 0,
-        sampleModes: 0,
-        releaseVolEnv: -12000,
-        attenuation: 0,
-      };
-      for (let gi = g0; gi < g1 && gi < igens.length; gi++) {
-        const g = igens[gi];
-        if (g.op === 43) { z.keyLo = g.lo; z.keyHi = g.hi; }
-        else if (g.op === 44) { z.velLo = g.lo; z.velHi = g.hi; }
-        else if (g.op === 53) { z.sampleId = g.i16 & 0xFFFF; }
-        else if (g.op === 58) { z.rootKey = g.i16; }
-        else if (g.op === 51) { z.coarseTune = g.i16; }
-        else if (g.op === 52) { z.fineTune = g.i16; }
-        else if (g.op === 54) { z.sampleModes = g.i16; }
-        else if (g.op === 38) { z.releaseVolEnv = g.i16; }
-        else if (g.op === 48) { z.attenuation = g.i16; }
-      }
-      if (z.sampleId < 0) {
-        globalZone = z;
-      } else if (z.sampleId < shdrs.length) {
-        const merged = { ...globalZone, ...z };
-        if (merged.sampleModes === 0 && globalZone.sampleModes) merged.sampleModes = globalZone.sampleModes;
-        zones.push(merged);
+      const raw = parseGenBag(igens, g0, g1);
+      if (raw.sampleId === undefined) {
+        if (bi === b0) globalZone = raw;
+      } else if (raw.sampleId < shdrs.length) {
+        zones.push({
+          keyLo: 0,
+          keyHi: 127,
+          velLo: 0,
+          velHi: 127,
+          rootKey: -1,
+          coarseTune: 0,
+          fineTune: 0,
+          sampleModes: 0,
+          pan: 0,
+          initialFilterFc: 13500,
+          attackVolEnv: -12000,
+          holdVolEnv: -12000,
+          decayVolEnv: -12000,
+          sustainVolEnv: 0,
+          releaseVolEnv: -12000,
+          attenuation: 0,
+          ...globalZone,
+          ...raw,
+        });
       }
     }
     instZones.push(zones);
@@ -267,22 +284,40 @@ export function parseSoundFont2(arrayBuffer, fileName = "Custom.sf2") {
     const b0 = p.bagIdx;
     const b1 = phdrs[pi + 1].bagIdx;
     const zones = [];
+    let pGlobal = {};
     for (let bi = b0; bi < b1 && bi + 1 < pbags.length; bi++) {
       const g0 = pbags[bi].genIdx;
       const g1 = pbags[bi + 1].genIdx;
-      let instId = -1;
-      let keyLo = 0, keyHi = 127;
-      for (let gi = g0; gi < g1 && gi < pgens.length; gi++) {
-        const g = pgens[gi];
-        if (g.op === 43) { keyLo = g.lo; keyHi = g.hi; }
-        else if (g.op === 41) { instId = g.i16 & 0xFFFF; }
+      const raw = parseGenBag(pgens, g0, g1);
+      if (raw.instId === undefined) {
+        if (bi === b0) pGlobal = raw;
+        continue;
       }
-      if (instId >= 0 && instId < instZones.length) {
-        for (const iz of instZones[instId]) {
+      const pz = { ...pGlobal, ...raw };
+      const pKeyLo = pz.keyLo !== undefined ? pz.keyLo : 0;
+      const pKeyHi = pz.keyHi !== undefined ? pz.keyHi : 127;
+      const pVelLo = pz.velLo !== undefined ? pz.velLo : 0;
+      const pVelHi = pz.velHi !== undefined ? pz.velHi : 127;
+      if (pz.instId >= 0 && pz.instId < instZones.length) {
+        for (const iz of instZones[pz.instId]) {
+          const kLo = Math.max(pKeyLo, iz.keyLo);
+          const kHi = Math.min(pKeyHi, iz.keyHi);
+          const vLo = Math.max(pVelLo, iz.velLo);
+          const vHi = Math.min(pVelHi, iz.velHi);
+          if (kLo > kHi || vLo > vHi) continue;
           zones.push({
             ...iz,
-            keyLo: Math.max(keyLo, iz.keyLo),
-            keyHi: Math.min(keyHi, iz.keyHi),
+            keyLo: kLo,
+            keyHi: kHi,
+            velLo: vLo,
+            velHi: vHi,
+            coarseTune: (iz.coarseTune || 0) + (pz.coarseTune || 0),
+            fineTune: (iz.fineTune || 0) + (pz.fineTune || 0),
+            attenuation: (iz.attenuation || 0) + (pz.attenuation || 0),
+            pan: (iz.pan || 0) + (pz.pan || 0),
+            decayVolEnv: (iz.decayVolEnv ?? -12000) + (pz.decayVolEnv || 0),
+            releaseVolEnv: (iz.releaseVolEnv ?? -12000) + (pz.releaseVolEnv || 0),
+            sustainVolEnv: (iz.sustainVolEnv || 0) + (pz.sustainVolEnv || 0),
           });
         }
       }
@@ -453,61 +488,102 @@ export class MujicaPianoSynth {
       this.sf2.presets.values().next().value;
     if (!preset) return null;
 
-    const zone =
-      preset.zones.find((z) => pitch >= z.keyLo && pitch <= z.keyHi && vel >= z.velLo && vel <= z.velHi) ||
-      preset.zones.find((z) => pitch >= z.keyLo && pitch <= z.keyHi) ||
-      preset.zones[0];
-    if (!zone) return null;
-    const sh = this.sf2.shdrs[zone.sampleId];
-    if (!sh || sh.end <= sh.start) return null;
-
-    let buf = this.sf2BufferCache.get(zone.sampleId);
-    if (!buf) {
-      const len = sh.end - sh.start;
-      buf = ctx.createBuffer(1, len, sh.sampleRate);
-      buf.copyToChannel(this.sf2.pcm.subarray(sh.start, sh.end), 0);
-      this.sf2BufferCache.set(zone.sampleId, buf);
+    let zones = preset.zones.filter((z) => pitch >= z.keyLo && pitch <= z.keyHi && vel >= z.velLo && vel <= z.velHi);
+    if (zones.length === 0) {
+      zones = preset.zones.filter((z) => pitch >= z.keyLo && pitch <= z.keyHi);
     }
+    if (zones.length === 0) zones = [preset.zones[0]];
+    // Cap simultaneous stacked zones per note to 4 to stay glitch-free in polyphonic passages
+    if (zones.length > 4) zones = zones.slice(0, 4);
 
     const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const root = zone.rootKey >= 0 && zone.rootKey <= 127 ? zone.rootKey : sh.originalPitch;
-    const semitones = (pitch - root) + (zone.coarseTune || 0) + ((zone.fineTune || 0) + (sh.pitchCorrection || 0)) / 100;
-    src.playbackRate.setValueAtTime(Math.pow(2, semitones / 12), now);
-    if ((zone.sampleModes & 1) === 1 && sh.loopEnd > sh.loopStart && sh.loopEnd <= sh.end) {
-      src.loop = true;
-      src.loopStart = (sh.loopStart - sh.start) / sh.sampleRate;
-      src.loopEnd = (sh.loopEnd - sh.start) / sh.sampleRate;
-    }
-
     const v = Math.max(0.08, Math.min(1.0, (vel || 96) / 127));
-    const attenDb = (zone.attenuation || 0) / 10;
-    const amp = 0.42 * Math.pow(v, 1.3) * ch.volume * Math.pow(10, -attenDb / 20);
+    const tcToSec = (tc) => (tc <= -11900 ? 0.001 : Math.pow(2, tc / 1200));
+    const layerNorm = 1 / Math.sqrt(zones.length);
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(1400 + v * 13500, now);
+    const sources = [];
+    const voiceEnv = ctx.createGain();
+    voiceEnv.gain.setValueAtTime(1.0, now);
+    voiceEnv.connect(this.master);
+    voiceEnv.connect(this.reverb);
+    let maxRelease = 0.24;
 
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(amp, now + 0.004);
+    for (const zone of zones) {
+      const sh = this.sf2.shdrs[zone.sampleId];
+      if (!sh || sh.end <= sh.start) continue;
 
-    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (pan) pan.pan.value = Math.max(-0.55, Math.min(0.55, ((pitch - 60) / 44) * 0.55));
+      let buf = this.sf2BufferCache.get(zone.sampleId);
+      if (!buf) {
+        const len = sh.end - sh.start;
+        buf = ctx.createBuffer(1, len, sh.sampleRate);
+        buf.copyToChannel(this.sf2.pcm.subarray(sh.start, sh.end), 0);
+        this.sf2BufferCache.set(zone.sampleId, buf);
+      }
 
-    src.connect(filter);
-    filter.connect(env);
-    if (pan) {
-      env.connect(pan);
-      pan.connect(this.master);
-      pan.connect(this.reverb);
-    } else {
-      env.connect(this.master);
-      env.connect(this.reverb);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const root = zone.rootKey >= 0 && zone.rootKey <= 127 ? zone.rootKey : sh.originalPitch;
+      const semitones = (pitch - root) + (zone.coarseTune || 0) + ((zone.fineTune || 0) + (sh.pitchCorrection || 0)) / 100;
+      src.playbackRate.setValueAtTime(Math.pow(2, semitones / 12), now);
+      if ((zone.sampleModes & 1) === 1 && sh.loopEnd > sh.loopStart && sh.loopEnd <= sh.end) {
+        src.loop = true;
+        src.loopStart = (sh.loopStart - sh.start) / sh.sampleRate;
+        src.loopEnd = (sh.loopEnd - sh.start) / sh.sampleRate;
+      }
+
+      // SF2 spec / FluidSynth / RustySynth attenuation scale (0.4 * centibels -> dB)
+      const attenDb = Math.max(0, (zone.attenuation || 0) * 0.04);
+      const peakAmp = 0.72 * layerNorm * Math.pow(v, 1.18) * ch.volume * Math.pow(10, -attenDb / 20);
+
+      // SF2 Filter cutoff (default 13500 cents = ~19.9 kHz) modulated mildly by velocity
+      const fcCents = zone.initialFilterFc !== undefined ? zone.initialFilterFc : 13500;
+      const baseFc = Math.min(18000, Math.max(300, 8.176 * Math.pow(2, fcCents / 1200)));
+      const velFc = Math.min(baseFc, 2200 + v * 15500);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(velFc, now);
+
+      // SF2 AHDSR Volume Envelope (crucial for realistic piano string decay on looped samples!)
+      const atkSec = Math.max(0.002, Math.min(2.0, tcToSec(zone.attackVolEnv ?? -12000)));
+      const holdSec = Math.max(0.0, Math.min(2.0, tcToSec(zone.holdVolEnv ?? -12000)));
+      const decaySec = zone.decayVolEnv > -11000 ? Math.max(0.05, Math.min(28.0, tcToSec(zone.decayVolEnv))) : 0.0;
+      const susCb = Math.max(0, Math.min(1000, zone.sustainVolEnv || 0));
+      const susGain = Math.max(0.0002, peakAmp * Math.pow(10, -(susCb / 10) / 20));
+      const relSec = Math.max(0.16, Math.min(1.4, tcToSec(zone.releaseVolEnv ?? -2400) * 0.45));
+      if (relSec > maxRelease) maxRelease = relSec;
+
+      const zEnv = ctx.createGain();
+      zEnv.gain.setValueAtTime(0.0001, now);
+      zEnv.gain.linearRampToValueAtTime(Math.max(0.0002, peakAmp), now + atkSec);
+      const decayStart = now + atkSec + holdSec;
+      if (decaySec > 0.04 && susCb > 20) {
+        zEnv.gain.setValueAtTime(Math.max(0.0002, peakAmp), decayStart);
+        // Scale time constant so -60 dB decay matches musical piano string decay
+        const tau = Math.max(0.08, decaySec / 4.2);
+        zEnv.gain.setTargetAtTime(susGain, decayStart, tau);
+      }
+
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      if (pan) {
+        const zPan = (zone.pan || 0) / 500;
+        const keyPan = ((pitch - 60) / 48) * 0.35;
+        pan.pan.value = Math.max(-0.85, Math.min(0.85, zPan !== 0 ? zPan : keyPan));
+      }
+
+      src.connect(filter);
+      filter.connect(zEnv);
+      if (pan) {
+        zEnv.connect(pan);
+        pan.connect(voiceEnv);
+      } else {
+        zEnv.connect(voiceEnv);
+      }
+      src.start(now);
+      sources.push(src);
     }
-    src.start(now);
-    return { sources: [src], env, releaseSecs: Math.max(0.18, Math.min(1.6, Math.pow(2, (zone.releaseVolEnv || -2400) / 1200))) };
+
+    if (sources.length === 0) return null;
+    return { sources, env: voiceEnv, releaseSecs: maxRelease };
   }
 
   noteOn(pitch, vel, channel = 0) {

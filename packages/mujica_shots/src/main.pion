@@ -108,5 +108,39 @@ fn main() -> Int {
     failed += 1
   }
 
+  // 5. Tracks + Docked GPU Step Sequencer (8 lanes x 16 steps + velocity sub-lane)
+  let cfg5 = mujica_ui::StudioConfig::{
+    initial_demo: 2,
+    initial_theme: mujica_midi::StageTheme::Obsidian,
+    initial_main_view: 0,
+    initial_editor_tab: 3,
+    initial_pos_secs: 1.85,
+    initial_inspector_open: true,
+    initial_library_open: false,
+    initial_editor_open: true,
+    initial_playing: false,
+    demo_vst_slot0: "Kontakt 8",
+  }
+  if !render_shot("\{out_dir}/05-daw-step-sequencer.png", cfg5, 1440.0, 860.0) {
+    failed += 1
+  }
+
+  // 6. Tracks + Docked GPU Grand Staff Score & MusicXML 4.0 Editor
+  let cfg6 = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_midi::StageTheme::Obsidian,
+    initial_main_view: 0,
+    initial_editor_tab: 4,
+    initial_pos_secs: 2.35,
+    initial_inspector_open: true,
+    initial_library_open: false,
+    initial_editor_open: true,
+    initial_playing: false,
+    demo_vst_slot0: "Kontakt 8",
+  }
+  if !render_shot("\{out_dir}/06-daw-score.png", cfg6, 1440.0, 860.0) {
+    failed += 1
+  }
+
   if failed > 0 { 1 } else { 0 }
 }

@@ -80,6 +80,16 @@ pub struct DawState {
   pub roll_color_mode : signals::Signal[Int] // 0 = Velocity (Logic gradient), 1 = Track
   pub transpose_semis : signals::Signal[Int]
 
+  // Step Sequencer & Grand Staff Score state (v0.4.0)
+  pub mut seq_velocities : Array[Int]
+  pub seq_pitches : Array[Int]
+  pub seq_selected_row : signals::Signal[Int]
+  pub seq_preset_idx : signals::Signal[Int]
+  pub seq_ver : signals::Signal[Int]
+  pub score_staff_mode : signals::Signal[Int]  // 0 = Grand Staff, 1 = Treble, 2 = Bass
+  pub score_key_sig : signals::Signal[Int]     // 0 = C, 1 = Eb, 2 = C#m, 3 = G
+  pub score_musicxml_bytes : signals::Signal[Int]
+
   // Perform stage visual settings
   pub theme_idx : signals::Signal[Int]
   pub aspect_idx : signals::Signal[Int]
@@ -201,6 +211,14 @@ pub fn DawState::new(
     grid_div: signals::signal(4),
     roll_color_mode: signals::signal(0),
     transpose_semis: signals::signal(0),
+    seq_velocities: mujica_stage::step_seq_preset_pattern(0),
+    seq_pitches: mujica_stage::step_seq_default_pitches(),
+    seq_selected_row: signals::signal(0),
+    seq_preset_idx: signals::signal(0),
+    seq_ver: signals::signal(0),
+    score_staff_mode: signals::signal(0),
+    score_key_sig: signals::signal(if config.initial_demo == 0 { 1 } else if config.initial_demo == 1 { 2 } else { 0 }),
+    score_musicxml_bytes: signals::signal(0),
     theme_idx: signals::signal(mujica_midi::theme_index(config.initial_theme)),
     aspect_idx: signals::signal(0),
     bloom_level: signals::signal(0.95),
@@ -332,6 +350,13 @@ pub fn DawState::slot_peak(self : DawState, slot : Int) -> Double {
 pub fn DawState::sync_project_to_engine(self : DawState) -> Unit {
   let json = mujica_midi::encode_project_json(self.project_val)
   let _ = self.worker.send(mujica_synth::Cmd::EngineLoadProjectJson(json))
+  // Keep Web SoundFont2 / GM channel programs synchronized per track's MIDI channel
+  let mut i = 0
+  while i < self.project_val.tracks.length() {
+    let tr = self.project_val.tracks[i]
+    let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(tr.channel, tr.bank, tr.program))
+    i += 1
+  }
 }
 
 pub fn DawState::ensure_track_inst_slots(self : DawState, count : Int) -> Unit {
@@ -461,6 +486,7 @@ pub fn DawState::select_demo(self : DawState, idx : Int) -> Unit {
   self.selected_track_id.set(0)
   self.selected_region_id.set(if demo.regions.length() > 0 { demo.regions[0].id } else { -1 })
   self.selected_note_id.set(if demo.notes.length() > 0 { demo.notes[0].id } else { -1 })
+  self.score_key_sig.set(if idx == 0 { 1 } else if idx == 1 { 2 } else { 0 })
   self.bump_project()
   self.library_ver.set(self.library_ver.untracked() + 1)
   let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
@@ -671,14 +697,112 @@ pub fn DawState::load_soundfont_on_selected(self : DawState, name : String, path
 
 pub fn DawState::load_gm_program_on_selected(self : DawState, program : Int) -> Unit {
   let tid = self.selected_track_id.untracked()
+  let mut ch = 0
+  let mut ti = 0
+  while ti < self.project_val.tracks.length() {
+    if self.project_val.tracks[ti].id == tid {
+      ch = self.project_val.tracks[ti].channel
+      break
+    }
+    ti += 1
+  }
   let next = mujica_midi::set_track_program(self.project_val, tid, 0, program)
   self.ensure_track_inst_slots(tid + 1)
-  let name = mujica_midi::gm_program_name(0, program)
+  let name = mujica_midi::gm_program_name(ch, program)
   self.track_inst_names[tid] = name
   self.track_inst_is_vst[tid] = false
   self.library_ver.set(self.library_ver.untracked() + 1)
-  let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(tid, 0, program))
+  let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(ch, 0, program))
   self.apply_edit(next, "Track \{tid + 1} -> \{name}")
+}
+
+pub fn DawState::seq_toggle_step(self : DawState, row : Int, step : Int) -> Unit {
+  if row < 0 || row >= mujica_stage::seq_rows || step < 0 || step >= mujica_stage::seq_steps {
+    return
+  }
+  let idx = row * mujica_stage::seq_steps + step
+  if idx >= self.seq_velocities.length() { return }
+  let cur = self.seq_velocities[idx]
+  let next_v = if cur > 0 { 0 } else { 104 }
+  self.seq_velocities[idx] = next_v
+  self.seq_selected_row.set(row)
+  self.seq_ver.set(self.seq_ver.untracked() + 1)
+  if next_v > 0 && row < self.seq_pitches.length() {
+    let ch = if row < 4 { 9 } else { 0 }
+    let _ = self.worker.send(mujica_synth::Cmd::NoteOn(ch, self.seq_pitches[row], next_v))
+  }
+  let rname = mujica_stage::step_seq_row_name(row)
+  self.status_msg.set(if next_v > 0 { "Step \{step + 1} ON (\{rname})" } else { "Step \{step + 1} OFF (\{rname})" })
+}
+
+pub fn DawState::seq_set_velocity(self : DawState, step : Int, vel : Int) -> Unit {
+  let row = self.seq_selected_row.untracked()
+  if row < 0 || row >= mujica_stage::seq_rows || step < 0 || step >= mujica_stage::seq_steps {
+    return
+  }
+  let idx = row * mujica_stage::seq_steps + step
+  if idx >= self.seq_velocities.length() { return }
+  let v = mujica_midi::clamp_int(vel, 0, 127)
+  self.seq_velocities[idx] = v
+  self.seq_ver.set(self.seq_ver.untracked() + 1)
+  self.status_msg.set("Step \{step + 1} velocity -> \{v}")
+}
+
+pub fn DawState::seq_load_preset(self : DawState, preset : Int) -> Unit {
+  self.seq_velocities = mujica_stage::step_seq_preset_pattern(preset)
+  self.seq_preset_idx.set(preset)
+  self.seq_ver.set(self.seq_ver.untracked() + 1)
+  let name = match preset {
+    0 => "4-on-Floor Groove"
+    1 => "Syncopated Breakbeat"
+    _ => "Lo-Fi Swing"
+  }
+  self.status_msg.set("Step Sequencer preset: \{name}")
+}
+
+pub fn DawState::seq_clear(self : DawState) -> Unit {
+  let mut i = 0
+  while i < self.seq_velocities.length() {
+    self.seq_velocities[i] = 0
+    i += 1
+  }
+  self.seq_ver.set(self.seq_ver.untracked() + 1)
+  self.status_msg.set("Step Sequencer pattern cleared")
+}
+
+pub fn DawState::seq_commit_to_track(self : DawState) -> Unit {
+  let mut proj = self.project_val
+  let tid = self.selected_track_id.untracked()
+  let step_ticks = if proj.ppq >= 4 { proj.ppq / 4 } else { 120 }
+  let note_dur = if step_ticks > 20 { step_ticks - 12 } else { step_ticks }
+  let mut added = 0
+  let mut r = 0
+  while r < mujica_stage::seq_rows {
+    let pitch = if r < self.seq_pitches.length() { self.seq_pitches[r] } else { 60 }
+    let mut st = 0
+    while st < mujica_stage::seq_steps {
+      let idx = r * mujica_stage::seq_steps + st
+      let vel = if idx < self.seq_velocities.length() { self.seq_velocities[idx] } else { 0 }
+      if vel > 0 {
+        proj = mujica_midi::add_note_to_project(proj, pitch, st * step_ticks, note_dur, vel, tid)
+        added += 1
+      }
+      st += 1
+    }
+    r += 1
+  }
+  if added > 0 {
+    self.apply_edit(proj, "Committed \{added} step notes to Track \{tid + 1}")
+  } else {
+    self.status_msg.set("Step Sequencer has no active steps to commit")
+  }
+}
+
+pub fn DawState::export_musicxml(self : DawState) -> Unit {
+  let xml = mujica_stage::encode_musicxml(self.project_val)
+  let n = xml.length()
+  self.score_musicxml_bytes.set(n)
+  self.status_msg.set("Exported MusicXML 4.0 (\{n} chars · \{self.project_val.notes.length()} notes)")
 }
 
 pub fn DawState::export_midi(self : DawState) -> Unit {

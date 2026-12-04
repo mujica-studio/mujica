@@ -34,6 +34,25 @@ test "daw_default_layout_and_toggles" {
   debug_assert(t.find("POSITION").is_some(), "Event List POSITION column visible")
   debug_assert(t.find("PITCH").is_some(), "Event List PITCH column visible")
 
+  // Switch docked bottom editor to STEP SEQUENCER and test preset + commit
+  t.click(view::Role::Button, label="STEP SEQUENCER")
+  t.frame(ms=16.0)
+  debug_assert(t.find("PATTERN PRESET").is_some(), "Step Sequencer inspector visible")
+  t.click(view::Role::Button, label="Breakbeat")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Syncopated Breakbeat").is_some(), "Breakbeat preset loaded")
+  t.click(view::Role::Button, label="Commit to Track")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Committed").is_some(), "Step pattern committed to track")
+
+  // Switch docked bottom editor to SCORE and generate MusicXML 4.0
+  t.click(view::Role::Button, label="SCORE")
+  t.frame(ms=16.0)
+  debug_assert(t.find("STAFF LAYOUT").is_some(), "Score inspector visible")
+  t.click(view::Role::Button, label="Generate XML")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Exported MusicXML 4.0").is_some(), "MusicXML 4.0 exported")
+
   // Open Library drawer and verify VST3/SF2 entries
   t.click(view::Role::Button, label="Lib")
   t.frame(ms=16.0)

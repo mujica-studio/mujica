@@ -411,13 +411,13 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
     // 4px horizontal splitter hairline
     <ui::Box height={4.0} bg={c_chrome} border_color={c_line} border_width={1.0} rigid />
 
-    // Editor Tab Bar (28px): MIXER | PIANO ROLL | EVENT LIST | STEP SEQUENCER (planned) | SCORE (planned)
+    // Editor Tab Bar (28px): MIXER | PIANO ROLL | EVENT LIST | STEP SEQUENCER | SCORE
     <ui::Row height={28.0} pad_x={10.0} gap={4.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(bar : view::View) {
       daw_btn(bar, "MIXER", fn() { s.editor_tab.set(0) }, active_by=fn() { s.editor_tab.get() == 0 }, height=20.0, pad_x=8.0)
       daw_btn(bar, "PIANO ROLL", fn() { s.editor_tab.set(1) }, active_by=fn() { s.editor_tab.get() == 1 }, height=20.0, pad_x=8.0)
       daw_btn(bar, "EVENT LIST", fn() { s.editor_tab.set(2) }, active_by=fn() { s.editor_tab.get() == 2 }, height=20.0, pad_x=8.0)
-      daw_btn(bar, "STEP SEQUENCER", fn() { () }, height=20.0, pad_x=8.0, disabled=true)
-      daw_btn(bar, "SCORE", fn() { () }, height=20.0, pad_x=8.0, disabled=true)
+      daw_btn(bar, "STEP SEQUENCER", fn() { s.editor_tab.set(3) }, active_by=fn() { s.editor_tab.get() == 3 }, height=20.0, pad_x=8.0)
+      daw_btn(bar, "SCORE", fn() { s.editor_tab.set(4) }, active_by=fn() { s.editor_tab.get() == 4 }, height=20.0, pad_x=8.0)
 
       let _ = <ui::Box in={bar} grow={1.0} />
 
@@ -426,6 +426,13 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
         let _ = <ui::Text in={p} text="Color:" size={10.0} weight={500} color={c_text_dim} />
         daw_btn(p, "Velocity", fn() { s.roll_color_mode.set(0) }, active_by=fn() { s.roll_color_mode.get() == 0 }, height=19.0, pad_x=6.0)
         daw_btn(p, "Track", fn() { s.roll_color_mode.set(1) }, active_by=fn() { s.roll_color_mode.get() == 1 }, height=19.0, pad_x=6.0)
+      }} />
+      let _ = <ui::Row in={bar} gap={4.0} align={.Middle} shown_by={fn() { s.editor_tab.get() == 3 }} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "Commit -> Track", fn() { s.seq_commit_to_track() }, height=19.0, pad_x=7.0)
+        daw_btn(p, "Clear", fn() { s.seq_clear() }, height=19.0, pad_x=6.0)
+      }} />
+      let _ = <ui::Row in={bar} gap={4.0} align={.Middle} shown_by={fn() { s.editor_tab.get() == 4 }} rigid ref_view={fn(p : view::View) {
+        daw_btn(p, "Export MusicXML", fn() { s.export_musicxml() }, height=19.0, pad_x=7.0)
       }} />
     }} />
 
@@ -694,5 +701,181 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
         </ui::Scroll>
       </ui::Box>
     </ui::Col>
+
+    // TAB 3: STEP SEQUENCER (152px local pattern inspector + 8x16 GPU Step Matrix & Velocity lane)
+    <ui::Row grow={1.0} bg={c_lane} shown_by={fn() { s.editor_tab.get() == 3 }} clip>
+      <ui::Col width={152.0} pad={8.0} gap={6.0} bg={c_panel} rigid ref_view={fn(col : view::View) {
+        let _ = <ui::Text in={col} text="PATTERN PRESET" size={9.0} weight={700} color={c_text_dim} />
+        daw_btn(col, "4-on-Floor", fn() { s.seq_load_preset(0) }, active_by=fn() { s.seq_preset_idx.get() == 0 }, height=21.0, pad_x=7.0)
+        daw_btn(col, "Breakbeat", fn() { s.seq_load_preset(1) }, active_by=fn() { s.seq_preset_idx.get() == 1 }, height=21.0, pad_x=7.0)
+        daw_btn(col, "Lo-Fi Swing", fn() { s.seq_load_preset(2) }, active_by=fn() { s.seq_preset_idx.get() == 2 }, height=21.0, pad_x=7.0)
+
+        daw_hsep(col)
+
+        let _ = <ui::Text in={col} text="SELECTED LANE" size={9.0} weight={700} color={c_text_dim} />
+        let _ = <ui::Text
+          in={col}
+          text_by={fn() { mujica_stage::step_seq_row_name(s.seq_selected_row.get()) }}
+          size={10.5}
+          weight={600}
+          color={c_accent}
+        />
+        let _ = <ui::Text in={col} text="8 lanes x 16 steps · 1/16" size={9.0} weight={400} color={c_text_dim} />
+        let _ = <ui::Box in={col} grow={1.0} />
+        daw_btn(col, "Commit to Track", fn() { s.seq_commit_to_track() }, height=22.0, pad_x=8.0)
+      }} />
+
+      <ui::Box width={1.0} bg={c_line} rigid />
+
+      <ui::Box
+        grow={1.0}
+        fill
+        clip
+        bg={c_lane}
+        ref_view={fn(cv : view::View) -> Unit {
+          let make_params = fn(tracked : Bool) -> mujica_stage::StepSeqRenderParams {
+            if tracked { let _ = s.seq_ver.get() }
+            let pos = if tracked { s.pos_secs.get() } else { s.pos_secs.untracked() }
+            let bpm = if tracked { s.bpm_val.get() } else { s.bpm_val.untracked() }
+            let playing = if tracked { s.playing.get() } else { s.playing.untracked() }
+            let step = if playing || pos > 0.01 {
+              let beats = pos * (bpm / 60.0)
+              (beats * 4.0).floor().to_int() % mujica_stage::seq_steps
+            } else {
+              -1
+            }
+            mujica_stage::StepSeqRenderParams::{
+              velocities: s.seq_velocities,
+              row_pitches: s.seq_pitches,
+              selected_row: if tracked { s.seq_selected_row.get() } else { s.seq_selected_row.untracked() },
+              active_step: step,
+              step_div: 4,
+            }
+          }
+          let _ = cv.rects(view::Live::By(fn() {
+            let (cw, ch) = match cv.laid_size_told() {
+              Some(sz) => sz
+              None => cv.laid_size()
+            }
+            mujica_stage::build_step_seq_rects(cw, ch, make_params(true))
+          }))
+          let _ = cv.lines(view::Live::By(fn() {
+            let (cw, ch) = match cv.laid_size_told() {
+              Some(sz) => sz
+              None => cv.laid_size()
+            }
+            mujica_stage::build_step_seq_lines(cw, ch, make_params(true))
+          }))
+          let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+            match d.kind {
+              view::DragIs::Down => {
+                let (cw, ch) = cv.laid_size()
+                let (kind, a, b) = mujica_stage::step_seq_hit_test(d.x, d.y, cw, ch)
+                if kind == 0 {
+                  s.seq_selected_row.set(a)
+                } else if kind == 1 {
+                  s.seq_toggle_step(a, b)
+                } else if kind == 2 {
+                  s.seq_set_velocity(a, b)
+                }
+              }
+              _ => ()
+            }
+          })
+        }}
+      />
+    </ui::Row>
+
+    // TAB 4: SCORE (152px local notation inspector + GPU Grand Staff & MusicXML 4.0 export)
+    <ui::Row grow={1.0} bg={c_lane} shown_by={fn() { s.editor_tab.get() == 4 }} clip>
+      <ui::Col width={152.0} pad={8.0} gap={6.0} bg={c_panel} rigid ref_view={fn(col : view::View) {
+        let _ = <ui::Text in={col} text="STAFF LAYOUT" size={9.0} weight={700} color={c_text_dim} />
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "Grand", fn() { s.score_staff_mode.set(0) }, active_by=fn() { s.score_staff_mode.get() == 0 }, height=20.0, pad_x=5.0)
+          daw_btn(p, "Treb", fn() { s.score_staff_mode.set(1) }, active_by=fn() { s.score_staff_mode.get() == 1 }, height=20.0, pad_x=5.0)
+          daw_btn(p, "Bass", fn() { s.score_staff_mode.set(2) }, active_by=fn() { s.score_staff_mode.get() == 2 }, height=20.0, pad_x=5.0)
+        }} />
+
+        daw_hsep(col)
+
+        let _ = <ui::Text in={col} text="KEY SIGNATURE" size={9.0} weight={700} color={c_text_dim} />
+        let _ = <ui::Row in={col} gap={3.0} rigid ref_view={fn(p : view::View) {
+          daw_btn(p, "C", fn() { s.score_key_sig.set(0) }, active_by=fn() { s.score_key_sig.get() == 0 }, height=20.0, pad_x=6.0)
+          daw_btn(p, "Eb", fn() { s.score_key_sig.set(1) }, active_by=fn() { s.score_key_sig.get() == 1 }, height=20.0, pad_x=6.0)
+          daw_btn(p, "C#m", fn() { s.score_key_sig.set(2) }, active_by=fn() { s.score_key_sig.get() == 2 }, height=20.0, pad_x=5.0)
+          daw_btn(p, "G", fn() { s.score_key_sig.set(3) }, active_by=fn() { s.score_key_sig.get() == 3 }, height=20.0, pad_x=6.0)
+        }} />
+
+        daw_hsep(col)
+
+        let _ = <ui::Text in={col} text="MUSICXML 4.0" size={9.0} weight={700} color={c_text_dim} />
+        daw_btn(col, "Generate XML", fn() { s.export_musicxml() }, height=22.0, pad_x=8.0)
+        let _ = <ui::Text
+          in={col}
+          text_by={fn() {
+            let n = s.score_musicxml_bytes.get()
+            if n > 0 { "Ready: \{n} chars" } else { "Verovio / MuseScore" }
+          }}
+          size={9.5}
+          weight={500}
+          color={c_accent}
+        />
+        let _ = <ui::Box in={col} grow={1.0} />
+        let _ = <ui::Text in={col} text="Click notehead to audition" size={9.0} weight={400} color={c_text_dim} />
+      }} />
+
+      <ui::Box width={1.0} bg={c_line} rigid />
+
+      <ui::Box
+        grow={1.0}
+        fill
+        clip
+        bg={c_lane}
+        ref_view={fn(cv : view::View) -> Unit {
+          let make_params = fn(tracked : Bool) -> mujica_stage::ScoreRenderParams {
+            let proj = if tracked { s.project() } else { s.project_untracked() }
+            mujica_stage::ScoreRenderParams::{
+              project: proj,
+              pos_secs: if tracked { s.pos_secs.get() } else { s.pos_secs.untracked() },
+              selected_note_id: if tracked { s.selected_note_id.get() } else { s.selected_note_id.untracked() },
+              staff_mode: if tracked { s.score_staff_mode.get() } else { s.score_staff_mode.untracked() },
+              key_sig_idx: if tracked { s.score_key_sig.get() } else { s.score_key_sig.untracked() },
+              zoom_x: if tracked { s.zoom_x.get() } else { s.zoom_x.untracked() },
+              scroll_beats: if tracked { s.scroll_beats.get() } else { s.scroll_beats.untracked() },
+            }
+          }
+          let _ = cv.rects(view::Live::By(fn() {
+            let (cw, ch) = match cv.laid_size_told() {
+              Some(sz) => sz
+              None => cv.laid_size()
+            }
+            mujica_stage::build_score_rects(cw, ch, make_params(true))
+          }))
+          let _ = cv.lines(view::Live::By(fn() {
+            let (cw, ch) = match cv.laid_size_told() {
+              Some(sz) => sz
+              None => cv.laid_size()
+            }
+            mujica_stage::build_score_lines(cw, ch, make_params(true))
+          }))
+          let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
+            match d.kind {
+              view::DragIs::Down => {
+                let (cw, ch) = cv.laid_size()
+                let params = make_params(false)
+                let (kind, a, b) = mujica_stage::score_hit_test(d.x, d.y, cw, ch, params)
+                if kind == 0 {
+                  s.seek_to_tick(a)
+                } else if kind == 1 {
+                  s.selected_note_id.set(a)
+                  s.press_live_key(b, 92)
+                }
+              }
+              _ => ()
+            }
+          })
+        }}
+      />
+    </ui::Row>
   </ui::Col>
 }

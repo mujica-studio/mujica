@@ -32,8 +32,8 @@ subdir = ""
 [[package]]
 name = "mujica_stage"
 git = "https://github.com/mujica-studio/stage.git"
-ref = "tag:v0.3.0"
-rev = "4156fdc4a94c08107b1db59ba8e789bfd9e86b05"
+ref = "tag:v0.4.0"
+rev = "3684c74accd357a196eec76b302335610b1978d8"
 subdir = ""
 
 [[package]]

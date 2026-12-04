@@ -23,7 +23,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-be
 </head><body>
 <canvas id="c"></canvas>
 <textarea id="ime"></textarea>
-<div id="boot">Loading Mujica Studio v0.3.0 (Slate Dark DAW · WebGL2 + Web Audio/SF2/WebMIDI)…</div>
+<div id="boot">Loading Mujica Studio v0.4.0 (Slate Dark DAW · WebGL2 + Signal A320U.sf2 / WebMIDI)…</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>Mujica Studio requires JavaScript, WebGL2, and Web Audio.</noscript>
 <script src="./host.js"></script>
@@ -77,6 +77,21 @@ window.loadSoundFontFile = async (file) => {
   showToast(`Loaded SoundFont2: ${res.name} (${res.presets} presets)`);
   return res;
 };
+
+// Auto-load Signal A320U.sf2 (325 GM presets, real sampled Acoustic Grand Piano) on startup
+(async () => {
+  try {
+    showToast("Loading SoundFont2: A320U.sf2 (9.2 MB)…");
+    const resp = await fetch("./A320U.sf2");
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const buf = await resp.arrayBuffer();
+    const res = synth.loadSoundFont(buf, "A320U.sf2");
+    window.__mujicaSf2Ready = res;
+    showToast(`SoundFont2 Ready: ${res.name} (${res.presets} GM presets)`);
+  } catch (err) {
+    console.warn("Auto-load A320U.sf2 failed, falling back to GM synth:", err);
+  }
+})();
 window.addEventListener("dragover", (e) => { e.preventDefault(); });
 window.addEventListener("drop", async (e) => {
   e.preventDefault();
