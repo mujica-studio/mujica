@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WEB_DIR="$ROOT/web"
+
+if [[ ! -f "$WEB_DIR/mujica_web.wasm" ]]; then
+  echo "mujica_web.wasm missing; running scripts/build-web.sh..."
+  bash "$ROOT/scripts/build-web.sh"
+fi
+
+SF2_PATH="${MUJICA_SF2_PATH:-}"
+if [[ -z "$SF2_PATH" ]]; then
+  for cand in \
+    "$WEB_DIR/A320U.sf2" \
+    "$WEB_DIR/soundfonts/A320U.sf2" \
+    "${HOME}/.config/mujica/soundfonts/A320U.sf2" \
+    "${HOME}/Library/Application Support/Mujica/soundfonts/A320U.sf2" \
+    "${APPDATA:-}/Mujica/soundfonts/A320U.sf2" \
+    "${APPDATA:-}/Surf/soundfonts/A320U.sf2"; do
+    if [[ -n "$cand" && -f "$cand" ]]; then
+      SF2_PATH="$cand"
+      break
+    fi
+  done
+fi
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+
+for f in index.html host.js inter.woff2 mujica_synth.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs; do
+  cp "$WEB_DIR/$f" "$STAGE/$f"
+done
+
+if [[ -n "$SF2_PATH" && -f "$SF2_PATH" ]]; then
+  cp "$SF2_PATH" "$STAGE/A320U.sf2"
+  echo "Included SoundFont2: $SF2_PATH"
+else
+  echo "Warning: A320U.sf2 not found locally; web preview will fall back to built-in GM synth."
+fi
+
+touch "$STAGE/.nojekyll"
+
+REMOTE="$(git -C "$ROOT" remote get-url origin)"
+VERSION="$(grep -m1 '^version' "$ROOT/packages/mujica_web/pion.toml" | sed -E 's/.*"([^"]+)".*/\1/' || echo "latest")"
+
+git -C "$STAGE" init -b gh-pages >/dev/null
+git -C "$STAGE" config core.autocrlf false
+git -C "$STAGE" config core.safecrlf false
+git -C "$STAGE" add -A
+git -C "$STAGE" commit -m "deploy: Mujica Studio v${VERSION} WebGL2 + WASM to GitHub Pages" >/dev/null
+git -C "$STAGE" remote add origin "$REMOTE"
+git -C "$STAGE" push -f origin gh-pages
+
+echo "Deployed Mujica Studio v${VERSION} to https://mujica-studio.github.io/mujica/"
