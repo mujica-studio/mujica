@@ -1,3 +1,11 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-lockup-light.svg">
+    <img alt="Mujica Studio" src="assets/logo-lockup-dark.svg" width="360">
+  </picture>
+</p>
+
 # Mujica Studio
 
 A high-density **Pion** + **[Invar](https://github.com/AFK-surf/invar)** Slate Dark Digital Audio Workstation (DAW) shell paired with the out-of-process **Rust** audio, SoundFont2, hardware MIDI, and VST3/VST2 plugin engine (**[`mujica-studio/engine`](https://github.com/mujica-studio/engine)**) — plus a zero-install WebGL2 + WebAssembly browser preview backed by 16-channel GM / SoundFont2 (`A320U.sf2`) / WebMIDI.

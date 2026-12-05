@@ -28,7 +28,7 @@ fi
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-for f in index.html host.js inter.woff2 mujica_synth.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs; do
+for f in index.html host.js inter.woff2 mujica_synth.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest; do
   cp "$WEB_DIR/$f" "$STAGE/$f"
 done
 
