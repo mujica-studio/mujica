@@ -223,6 +223,7 @@ export function renderPieceHtml(piece, origin, relatedPieces = [], isEmbed = fal
 <script type="application/ld+json">${safeJsonForScript(ldGraph)}</script>
 
 <link rel="preload" href="/mujica_web.wasm" as="fetch" crossorigin>
+<link rel="preload" href="/mujica_synth.wasm" as="fetch" crossorigin>
 <link rel="preload" href="/inter.woff2" as="fetch" crossorigin>
 <link rel="modulepreload" href="/pion_wasm_rt_web.min.mjs">
 <link rel="modulepreload" href="/mujica_synth.mjs">

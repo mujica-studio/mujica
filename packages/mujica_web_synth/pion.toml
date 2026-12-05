@@ -1,0 +1,7 @@
+[package]
+name = "mujica_web_synth"
+version = "0.9.0"
+license = "MIT"
+
+[dependencies]
+mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.9.0" }

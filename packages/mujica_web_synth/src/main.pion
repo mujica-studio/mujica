@@ -1,0 +1,122 @@
+/// Standalone WebAssembly real-time SoundFont2 + GM synthesizer entry point for Mujica Studio.
+/// Runs inside a Web Audio `AudioWorkletProcessor` (or main-thread fallback) via `pion_wasm_rt_web.min.mjs`.
+
+import "mujica_synth"
+
+struct SynthSlot {
+  mut synth : Option[mujica_synth::RealtimeSynth]
+}
+
+let slot : SynthSlot = SynthSlot::{ synth: None }
+
+fn ensure_synth() -> mujica_synth::RealtimeSynth {
+  match slot.synth {
+    Some(s) => s
+    None => {
+      let s = mujica_synth::RealtimeSynth::new(48000.0)
+      slot.synth = Some(s)
+      s
+    }
+  }
+}
+
+/// Initialize (or re-initialize) the synthesizer at `sample_rate` Hz.
+extern "C" fn synth_init_cb(sample_rate : Double) -> Int = "synth_init" {
+  let sr = if sample_rate > 1000.0 { sample_rate } else { 48000.0 }
+  slot.synth = Some(mujica_synth::RealtimeSynth::new(sr))
+  1
+}
+
+/// Load a SoundFont2 (.sf2) binary previously written into Wasm linear memory via `pion_ptr_alloc`.
+/// Frees `ptr` after copying into Pion `Bytes`. Returns the number of parsed presets (>= 1 on success, 0 on error).
+extern "C" fn synth_load_sf2_cb(ptr : Ptr, len : Int) -> Int = "synth_load_sf2" {
+  if len <= 0 {
+    return 0
+  }
+  let data = bytes_from_ptr(ptr, len)
+  ptr_free(ptr)
+  let s = ensure_synth()
+  s.load_sf2(data)
+}
+
+extern "C" fn synth_note_on_cb(ch : Int, pitch : Int, vel : Int) -> Unit = "synth_note_on" {
+  let s = ensure_synth()
+  s.note_on(ch, pitch, vel)
+}
+
+extern "C" fn synth_note_off_cb(ch : Int, pitch : Int) -> Unit = "synth_note_off" {
+  let s = ensure_synth()
+  s.note_off(ch, pitch)
+}
+
+extern "C" fn synth_cc_cb(ch : Int, cc : Int, value : Int) -> Unit = "synth_cc" {
+  let s = ensure_synth()
+  s.control_change(ch, cc, value)
+}
+
+extern "C" fn synth_prog_cb(ch : Int, bank : Int, program : Int) -> Unit = "synth_prog" {
+  let s = ensure_synth()
+  s.program_change(ch, bank, program)
+}
+
+extern "C" fn synth_track_vol_cb(ch : Int, pct : Int) -> Unit = "synth_track_vol" {
+  let s = ensure_synth()
+  s.set_channel_volume(ch, pct)
+}
+
+extern "C" fn synth_master_vol_cb(pct : Int) -> Unit = "synth_master_vol" {
+  let s = ensure_synth()
+  s.set_master_volume(pct)
+}
+
+extern "C" fn synth_click_cb(accent : Int) -> Unit = "synth_click" {
+  let s = ensure_synth()
+  s.play_click(accent != 0)
+}
+
+extern "C" fn synth_panic_cb() -> Unit = "synth_panic" {
+  let s = ensure_synth()
+  s.all_notes_off()
+}
+
+/// Render `frames` stereo samples (clamped to internal block buffer size, typically 128).
+/// Returns the number of frames written into `out_l` / `out_r`.
+extern "C" fn synth_render_cb(frames : Int) -> Int = "synth_render" {
+  let s = ensure_synth()
+  let n = if frames <= 0 { 0 } else if frames > 512 { 512 } else { frames }
+  if n > 0 {
+    let _ = s.render(n)
+  }
+  n
+}
+
+/// Pointer to `Float64` left output buffer in Wasm linear memory (valid after `synth_init`).
+extern "C" fn synth_out_left_ptr_cb() -> Ptr = "synth_out_left_ptr" {
+  let s = ensure_synth()
+  array_data_ptr(s.out_l)
+}
+
+/// Pointer to `Float64` right output buffer in Wasm linear memory (valid after `synth_init`).
+extern "C" fn synth_out_right_ptr_cb() -> Ptr = "synth_out_right_ptr" {
+  let s = ensure_synth()
+  array_data_ptr(s.out_r)
+}
+
+extern "C" fn synth_sf2_presets_cb() -> Int = "synth_sf2_presets" {
+  let s = ensure_synth()
+  s.sf2_preset_count()
+}
+
+extern "C" fn synth_active_voices_cb() -> Int = "synth_active_voices" {
+  let s = ensure_synth()
+  s.active_voices()
+}
+
+extern "C" fn synth_peak_level_cb() -> Double = "synth_peak_level" {
+  let s = ensure_synth()
+  s.peak_level()
+}
+
+fn main() -> Unit {
+  ()
+}

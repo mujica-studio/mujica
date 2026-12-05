@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEB_DIR="$ROOT/web"
 
-if [[ ! -f "$WEB_DIR/mujica_web.wasm" ]]; then
-  echo "mujica_web.wasm missing; running scripts/build-web.sh..."
+if [[ ! -f "$WEB_DIR/mujica_web.wasm" || ! -f "$WEB_DIR/mujica_synth.wasm" ]]; then
+  echo "WASM bundle missing; running scripts/build-web.sh..."
   bash "$ROOT/scripts/build-web.sh"
 fi
 
@@ -28,7 +28,7 @@ fi
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-for f in index.html host.js inter.woff2 mujica_synth.mjs publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
+for f in index.html host.js inter.woff2 mujica_synth.mjs mujica_synth_worklet.mjs mujica_synth.wasm publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
   cp "$WEB_DIR/$f" "$STAGE/$f"
 done
 
