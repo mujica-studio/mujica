@@ -13,6 +13,7 @@
 
 import "ui"
 import "view"
+import "paint"
 import "hostapi"
 import "mujica_midi"
 import "mujica_stage"
@@ -392,26 +393,31 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
   </ui::Row>
 }
 
-/// Secondary Perform View (SeeMusic-grade GPU Waterfall + 88-Key Piano inside DAW shell).
+/// Secondary Perform View: 4-Pass GPU Cinema Waterfall & 3D Steinway 88-Key Stage.
+/// Pass 1: Velvet Concert Backdrop & Vignette (unblurred base)
+/// Pass 2: Wide GPU Gaussian Bloom (`content_lens` blur ~28px: god-ray spotlights, stage mist, laser pillars, smoke plumes)
+/// Pass 3: Tight HDR GPU Gaussian Bloom (`content_lens` blur ~8.5px: lightsaber note halos, anamorphic flares, shockwaves, comet trails)
+/// Pass 4: Crisp HDR Foreground & 3D Steinway Keyboard (3D neon-crystal notes, sparks, bokeh rings, fallboard reflections, neighbor GI)
 pub fn build_perform_area(parent : view::View, s : DawState) -> Unit {
   let _ = <ui::Box
     in={parent}
     grow={1.0}
     fill
     clip
-    bg={0x05070EFFL}
+    bg={0x020308FFL}
     shown_by={fn() { s.main_view.get() == 1 }}
-    ref_view={fn(cv : view::View) -> Unit {
+    ref_view={fn(stage_root : view::View) -> Unit {
       let make_params = fn() -> mujica_stage::StageRenderParams {
         let proj = s.project()
         let _ = s.live_ver.get()
+        let pos = s.pos_secs.get()
         mujica_stage::StageRenderParams::{
           project: proj,
           theme: mujica_midi::theme_from_index(s.theme_idx.get()),
           aspect: mujica_midi::aspect_from_index(s.aspect_idx.get()),
           enforce_aspect: false,
           color_mode: mujica_midi::VisualColorMode::ByHand,
-          pos_secs: s.pos_secs.get(),
+          pos_secs: pos,
           bloom: s.bloom_level.get(),
           glow: s.glow_level.get(),
           particles: s.particles_level.get(),
@@ -420,62 +426,199 @@ pub fn build_perform_area(parent : view::View, s : DawState) -> Unit {
           live_notes: s.live_notes,
           live_sustain: s.live_sustain.get(),
           is_recording: s.recording.get(),
-          now_secs: s.frame_clock,
+          now_secs: if s.frame_clock > 0.01 { s.frame_clock } else { pos },
         }
       }
-      let _ = cv.rects(view::Live::By(fn() {
-        let (cw, ch) = match cv.laid_size_told() {
+      let stage_size = fn(v : view::View) -> (Double, Double) {
+        match v.laid_size_told() {
           Some(sz) => sz
-          None => cv.laid_size()
+          None => v.laid_size()
         }
-        mujica_stage::build_stage_rects(cw, ch, make_params())
-      }))
-      let _ = cv.lines(view::Live::By(fn() {
-        let (cw, ch) = match cv.laid_size_told() {
-          Some(sz) => sz
-          None => cv.laid_size()
+      }
+
+      // Pass 1: Deep Concert Hall Velvet Backdrop, Edge Vignette & Smooth Horizon Glow
+      let _ = stage_root.box(fn(bg_v : view::View) -> Unit {
+        let _ = bg_v.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+        let _ = bg_v.rects(view::Live::By(fn() {
+          let (cw, ch) = stage_size(bg_v)
+          mujica_stage::build_stage_backdrop_rects(cw, ch, make_params())
+        }))
+      })
+
+      // Pass 2: Wide GPU Gaussian Bloom — 2-tile seamless split (Left [0..w/2] + Right [w/2..w])
+      // so offscreen FBO width (w/2 + 2*margin) NEVER hits the framebuffer width cap even at 2x/3x Retina!
+      let wide_lens_cfg = fn() -> paint::ContentLens {
+        let bk = mujica_midi::clamp_f(s.bloom_level.get(), 0.0, 1.6)
+        let gk = mujica_midi::clamp_f(s.glow_level.get(), 0.0, 1.6)
+        let active_a = if bk > 0.02 || gk > 0.02 { 0.98 } else { 0.0 }
+        paint::ContentLens::{
+          blur: 24.0 * mujica_midi::clamp_f(bk, 0.35, 1.45),
+          refraction: 0.0,
+          bezel: 0.0,
+          alpha: active_a,
         }
-        mujica_stage::build_stage_lines(cw, ch, make_params())
-      }))
-      let _ = cv.on_drag(fn(d : view::Drag) -> Unit {
-        let (cw, ch) = cv.laid_size()
-        if cw < 10.0 || ch < 10.0 { return }
-        let aspect = mujica_midi::aspect_from_index(s.aspect_idx.untracked())
-        match d.kind {
-          view::DragIs::Down => {
-            match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
-              Some(pitch) => {
-                s.dragging_keybed = true
-                s.last_gliss_pitch = pitch
-                s.press_live_key(pitch, 102)
-              }
-              None => {
-                s.dragging_keybed = false
-                let dur = mujica_midi::project_duration_secs(s.project_untracked())
-                s.pos_secs.set(mujica_midi::clamp_f(d.x / cw, 0.0, 1.0) * dur)
-              }
-            }
-          }
-          view::DragIs::Moved => {
-            if s.dragging_keybed {
+      }
+      // Wide Tile Left [0 .. half_w]  (over_at tuple order is (left, top, right, bottom)!)
+      let _ = stage_root.box(fn(wl : view::View) -> Unit {
+        let _ = wl.over_at(view::Live::By(fn() {
+          let (cw, _) = stage_size(stage_root)
+          let half = (cw * 0.5).floor()
+          (Some(0.0), Some(0.0), Some(cw - half), Some(0.0))
+        }))
+        let _ = wl.content_lens(view::Live::By(wide_lens_cfg))
+        let _ = wl.box(fn(wcv : view::View) -> Unit {
+          let _ = wcv.over_at(view::Live::By(fn() {
+            let (cw, _) = stage_size(stage_root)
+            let half = (cw * 0.5).floor()
+            (Some(0.0), Some(0.0), Some(-(cw - half)), Some(0.0))
+          }))
+          let _ = wcv.shapes(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_wide_bloom_shapes(cw, ch, make_params())
+          }))
+          let _ = wcv.rects(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_wide_bloom_rects(cw, ch, make_params())
+          }))
+        })
+      })
+      // Wide Tile Right [half_w .. w]
+      let _ = stage_root.box(fn(wr : view::View) -> Unit {
+        let _ = wr.over_at(view::Live::By(fn() {
+          let (cw, _) = stage_size(stage_root)
+          let half = (cw * 0.5).floor()
+          (Some(half), Some(0.0), Some(0.0), Some(0.0))
+        }))
+        let _ = wr.content_lens(view::Live::By(wide_lens_cfg))
+        let _ = wr.box(fn(wcv : view::View) -> Unit {
+          let _ = wcv.over_at(view::Live::By(fn() {
+            let (cw, _) = stage_size(stage_root)
+            let half = (cw * 0.5).floor()
+            (Some(-half), Some(0.0), Some(0.0), Some(0.0))
+          }))
+          let _ = wcv.shapes(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_wide_bloom_shapes(cw, ch, make_params())
+          }))
+          let _ = wcv.rects(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_wide_bloom_rects(cw, ch, make_params())
+          }))
+        })
+      })
+
+      // Pass 3: Tight HDR GPU Gaussian Bloom — 2-tile seamless split
+      let tight_lens_cfg = fn() -> paint::ContentLens {
+        let bk = mujica_midi::clamp_f(s.bloom_level.get(), 0.0, 1.6)
+        let gk = mujica_midi::clamp_f(s.glow_level.get(), 0.0, 1.6)
+        let active_a = if bk > 0.02 || gk > 0.02 { 1.0 } else { 0.0 }
+        paint::ContentLens::{
+          blur: 9.0 * mujica_midi::clamp_f(bk, 0.35, 1.45),
+          refraction: 0.0,
+          bezel: 0.0,
+          alpha: active_a,
+        }
+      }
+      // Tight Tile Left [0 .. half_w]
+      let _ = stage_root.box(fn(tl : view::View) -> Unit {
+        let _ = tl.over_at(view::Live::By(fn() {
+          let (cw, _) = stage_size(stage_root)
+          let half = (cw * 0.5).floor()
+          (Some(0.0), Some(0.0), Some(cw - half), Some(0.0))
+        }))
+        let _ = tl.content_lens(view::Live::By(tight_lens_cfg))
+        let _ = tl.box(fn(tcv : view::View) -> Unit {
+          let _ = tcv.over_at(view::Live::By(fn() {
+            let (cw, _) = stage_size(stage_root)
+            let half = (cw * 0.5).floor()
+            (Some(0.0), Some(0.0), Some(-(cw - half)), Some(0.0))
+          }))
+          let _ = tcv.rects(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_tight_bloom_rects(cw, ch, make_params())
+          }))
+          let _ = tcv.lines(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_tight_bloom_lines(cw, ch, make_params())
+          }))
+        })
+      })
+      // Tight Tile Right [half_w .. w]
+      let _ = stage_root.box(fn(tr : view::View) -> Unit {
+        let _ = tr.over_at(view::Live::By(fn() {
+          let (cw, _) = stage_size(stage_root)
+          let half = (cw * 0.5).floor()
+          (Some(half), Some(0.0), Some(0.0), Some(0.0))
+        }))
+        let _ = tr.content_lens(view::Live::By(tight_lens_cfg))
+        let _ = tr.box(fn(tcv : view::View) -> Unit {
+          let _ = tcv.over_at(view::Live::By(fn() {
+            let (cw, _) = stage_size(stage_root)
+            let half = (cw * 0.5).floor()
+            (Some(-half), Some(0.0), Some(0.0), Some(0.0))
+          }))
+          let _ = tcv.rects(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_tight_bloom_rects(cw, ch, make_params())
+          }))
+          let _ = tcv.lines(view::Live::By(fn() {
+            let (cw, ch) = stage_size(stage_root)
+            mujica_stage::build_stage_tight_bloom_lines(cw, ch, make_params())
+          }))
+        })
+      })
+
+      // Pass 4: Crisp HDR Foreground, 3D Neon-Crystal Notes, Comet Sparks, Bokeh Rings & 3D Steinway Keyboard
+      let _ = stage_root.box(fn(fg_cv : view::View) -> Unit {
+        let _ = fg_cv.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+        let _ = fg_cv.rects(view::Live::By(fn() {
+          let (cw, ch) = stage_size(fg_cv)
+          mujica_stage::build_stage_fg_rects(cw, ch, make_params())
+        }))
+        let _ = fg_cv.lines(view::Live::By(fn() {
+          let (cw, ch) = stage_size(fg_cv)
+          mujica_stage::build_stage_fg_lines(cw, ch, make_params())
+        }))
+        let _ = fg_cv.on_drag(fn(d : view::Drag) -> Unit {
+          let (cw, ch) = fg_cv.laid_size()
+          if cw < 10.0 || ch < 10.0 { return }
+          let aspect = mujica_midi::aspect_from_index(s.aspect_idx.untracked())
+          match d.kind {
+            view::DragIs::Down => {
               match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
                 Some(pitch) => {
-                  if pitch != s.last_gliss_pitch {
-                    if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
-                    s.last_gliss_pitch = pitch
-                    s.press_live_key(pitch, 98)
-                  }
+                  s.dragging_keybed = true
+                  s.last_gliss_pitch = pitch
+                  s.press_live_key(pitch, 102)
                 }
-                None => ()
+                None => {
+                  s.dragging_keybed = false
+                  let dur = mujica_midi::project_duration_secs(s.project_untracked())
+                  s.pos_secs.set(mujica_midi::clamp_f(d.x / cw, 0.0, 1.0) * dur)
+                }
               }
             }
+            view::DragIs::Moved => {
+              if s.dragging_keybed {
+                match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
+                  Some(pitch) => {
+                    if pitch != s.last_gliss_pitch {
+                      if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
+                      s.last_gliss_pitch = pitch
+                      s.press_live_key(pitch, 98)
+                    }
+                  }
+                  None => ()
+                }
+              }
+            }
+            view::DragIs::Up | view::DragIs::Off => {
+              if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
+              s.last_gliss_pitch = -1
+              s.dragging_keybed = false
+            }
           }
-          view::DragIs::Up | view::DragIs::Off => {
-            if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
-            s.last_gliss_pitch = -1
-            s.dragging_keybed = false
-          }
-        }
+        })
       })
     }}
   />

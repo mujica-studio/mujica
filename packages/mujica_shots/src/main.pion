@@ -97,14 +97,14 @@ fn main() -> Int {
     failed += 1
   }
 
-  // 4. Secondary Perform View (Waterfall + 88-Key Piano inside DAW Chrome)
+  // 4. Secondary Perform View (4-Pass GPU Cinema Stage — Obsidian, Concert, Ember, Aurora)
   let cfg4 = mujica_ui::StudioConfig::{
     initial_demo: 0,
     initial_theme: mujica_midi::StageTheme::Obsidian,
     initial_main_view: 1,
     initial_editor_tab: 1,
-    initial_pos_secs: 2.35,
-    initial_inspector_open: true,
+    initial_pos_secs: 2.08,
+    initial_inspector_open: false,
     initial_library_open: false,
     initial_editor_open: false,
     initial_playing: false,
@@ -113,6 +113,57 @@ fn main() -> Int {
     demo_vst_slot0: "Kontakt 8",
   }
   if !render_shot("\{out_dir}/04-daw-perform.png", cfg4, 1440.0, 860.0) {
+    failed += 1
+  }
+  let cfg4b = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_midi::StageTheme::Concert,
+    initial_main_view: 1,
+    initial_editor_tab: 1,
+    initial_pos_secs: 2.08,
+    initial_inspector_open: false,
+    initial_library_open: false,
+    initial_editor_open: false,
+    initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: false,
+    demo_vst_slot0: "Kontakt 8",
+  }
+  if !render_shot("\{out_dir}/04b-daw-perform-concert.png", cfg4b, 1440.0, 860.0) {
+    failed += 1
+  }
+  let cfg4c = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_midi::StageTheme::Ember,
+    initial_main_view: 1,
+    initial_editor_tab: 1,
+    initial_pos_secs: 2.08,
+    initial_inspector_open: false,
+    initial_library_open: false,
+    initial_editor_open: false,
+    initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: false,
+    demo_vst_slot0: "Kontakt 8",
+  }
+  if !render_shot("\{out_dir}/04c-daw-perform-ember.png", cfg4c, 1440.0, 860.0) {
+    failed += 1
+  }
+  let cfg4d = mujica_ui::StudioConfig::{
+    initial_demo: 0,
+    initial_theme: mujica_midi::StageTheme::Aurora,
+    initial_main_view: 1,
+    initial_editor_tab: 1,
+    initial_pos_secs: 2.08,
+    initial_inspector_open: false,
+    initial_library_open: false,
+    initial_editor_open: false,
+    initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: false,
+    demo_vst_slot0: "Kontakt 8",
+  }
+  if !render_shot("\{out_dir}/04d-daw-perform-aurora.png", cfg4d, 1440.0, 860.0) {
     failed += 1
   }
 
