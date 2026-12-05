@@ -22,10 +22,10 @@ pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
       let _ = <ui::Row in={col} height={28.0} pad_x={10.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(p : view::View) {
         let _ = <ui::Text in={p} text="LIBRARY" size={10.0} weight={700} color={c_text_sec} />
         let _ = <ui::Box in={p} grow={1.0} />
-        daw_btn(p, "Rescan", fn() {
+        daw_icon_label_btn(p, Icon::Refresh, "Rescan", fn() {
           let _ = s.worker.send(mujica_synth::Cmd::EngineScanPlugins)
           s.status_msg.set("Scanning VST3 / VST2 / SoundFont2 libraries...")
-        }, height=20.0, pad_x=6.0)
+        }, height=20.0, pad_x=6.0, icon_size=11.0)
       }} />
       daw_hsep(col)
 

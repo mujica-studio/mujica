@@ -29,20 +29,20 @@ pub fn build_pane_header(parent : view::View, s : DawState) -> Unit {
     bg={c_chrome}
     rigid
     ref_view={fn(hdr : view::View) {
-      // Segmented `Tracks | Perform` switch
+      // Segmented `Tracks | Perform` switch with unified icons
       let _ = <ui::Row in={hdr} gap={2.0} pad={2.0} bg={c_field} radius={3.0} border_color={c_line} border_width={1.0} rigid ref_view={fn(p : view::View) {
-        daw_btn(p, "Tracks", fn() { s.main_view.set(0) }, active_by=fn() { s.main_view.get() == 0 }, height=19.0, pad_x=9.0)
-        daw_btn(p, "Perform", fn() { s.main_view.set(1) }, active_by=fn() { s.main_view.get() == 1 }, height=19.0, pad_x=9.0)
+        daw_icon_label_btn(p, Icon::Tracks, "Tracks", fn() { s.main_view.set(0) }, active_by=fn() { s.main_view.get() == 0 }, height=19.0, pad_x=7.0, icon_size=12.0)
+        daw_icon_label_btn(p, Icon::Perform, "Perform", fn() { s.main_view.set(1) }, active_by=fn() { s.main_view.get() == 1 }, height=19.0, pad_x=7.0, icon_size=12.0)
       }} />
 
       daw_vsep(hdr, h=14.0)
 
       // Tracks tools (Pointer, Pencil, Scissors, Tempo Track, Automation CC & Markers)
       let _ = <ui::Row in={hdr} gap={4.0} align={.Middle} shown_by={fn() { s.main_view.get() == 0 }} rigid ref_view={fn(p : view::View) {
-        daw_btn(p, "Pointer", fn() { s.tool_mode.set(0) }, active_by=fn() { s.tool_mode.get() == 0 }, height=20.0, pad_x=7.0)
-        daw_btn(p, "Pencil", fn() { s.tool_mode.set(1) }, active_by=fn() { s.tool_mode.get() == 1 }, height=20.0, pad_x=7.0)
-        daw_btn(p, "Scissors", fn() { s.tool_mode.set(2) }, active_by=fn() { s.tool_mode.get() == 2 }, height=20.0, pad_x=7.0)
-        daw_btn(p, "Tempo", fn() { s.show_tempo_track.set(!s.show_tempo_track.untracked()) }, active_by=fn() { s.show_tempo_track.get() }, height=20.0, pad_x=7.0)
+        daw_icon_btn(p, Icon::Pointer, "Pointer", fn() { s.tool_mode.set(0) }, active_by=fn() { s.tool_mode.get() == 0 }, width=24.0, height=20.0, icon_size=12.5)
+        daw_icon_btn(p, Icon::Pencil, "Pencil", fn() { s.tool_mode.set(1) }, active_by=fn() { s.tool_mode.get() == 1 }, width=24.0, height=20.0, icon_size=12.5)
+        daw_icon_btn(p, Icon::Scissors, "Scissors", fn() { s.tool_mode.set(2) }, active_by=fn() { s.tool_mode.get() == 2 }, width=24.0, height=20.0, icon_size=12.5)
+        daw_icon_label_btn(p, Icon::SmartTempo, "Tempo", fn() { s.show_tempo_track.set(!s.show_tempo_track.untracked()) }, active_by=fn() { s.show_tempo_track.get() }, height=20.0, pad_x=6.0, icon_size=12.0)
         let _ = <ui::Row in={p} gap={3.0} align={.Middle} shown_by={fn() { s.show_automation.get() }} rigid ref_view={fn(ap : view::View) {
           daw_vsep(ap, h=13.0)
           daw_btn(ap, "Vol", fn() { s.set_automation_cc(mujica_midi::cc_volume) }, active_by=fn() { s.automation_cc.get() == mujica_midi::cc_volume }, height=19.0, pad_x=6.0)
@@ -68,20 +68,21 @@ pub fn build_pane_header(parent : view::View, s : DawState) -> Unit {
 
       let _ = <ui::Box in={hdr} grow={1.0} />
 
-      // Right zoom controls
+      // Right zoom controls (fixed width label so zoom percentage never truncates or shifts buttons)
       let _ = <ui::Row in={hdr} gap={4.0} align={.Middle} rigid ref_view={fn(p : view::View) {
-        let _ = <ui::Text
-          in={p}
-          text_by={fn() {
-            let z = (s.zoom_x.get() * 100.0).round().to_int()
-            "Zoom \{z}%"
-          }}
-          size={10.0}
-          weight={500}
-          color={c_text_dim}
-        />
-        daw_btn(p, "-", fn() { s.zoom_x.set(mujica_midi::clamp_f(s.zoom_x.untracked() / 1.25, 0.5, 4.0)) }, height=20.0, pad_x=6.0)
-        daw_btn(p, "+", fn() { s.zoom_x.set(mujica_midi::clamp_f(s.zoom_x.untracked() * 1.25, 0.5, 4.0)) }, height=20.0, pad_x=6.0)
+        let _ = <ui::Box in={p} width={68.0} center rigid>
+          <ui::Text
+            text_by={fn() {
+              let z = (s.zoom_x.get() * 100.0).round().to_int()
+              "Zoom \{z}%"
+            }}
+            size={10.0}
+            weight={500}
+            color={c_text_dim}
+          />
+        </ui::Box>
+        daw_icon_btn(p, Icon::Minus, "-", fn() { s.zoom_x.set(mujica_midi::clamp_f(s.zoom_x.untracked() / 1.25, 0.5, 4.0)) }, width=20.0, height=20.0, icon_size=11.0)
+        daw_icon_btn(p, Icon::Plus, "+", fn() { s.zoom_x.set(mujica_midi::clamp_f(s.zoom_x.untracked() * 1.25, 0.5, 4.0)) }, width=20.0, height=20.0, icon_size=11.0)
       }} />
     }}
   />
@@ -96,7 +97,7 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
       <ui::Row height={mujica_stage::tracks_ruler_h} pad_x={8.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(p : view::View) {
         let _ = <ui::Text in={p} text="TRACKS" size={9.5} weight={700} color={c_text_dim} />
         let _ = <ui::Box in={p} grow={1.0} />
-        daw_btn(p, "+", fn() { s.add_new_track() }, height=18.0, pad_x=6.0)
+        daw_icon_btn(p, Icon::Plus, "+", fn() { s.add_new_track() }, width=20.0, height=18.0, icon_size=11.0)
       }} />
 
       // Section Markers header spacer aligned with `tracks_markers_h` (18px)
@@ -495,11 +496,11 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
 
     // Editor Tab Bar (28px): MIXER | PIANO ROLL | EVENT LIST | STEP SEQUENCER | SCORE
     <ui::Row height={28.0} pad_x={10.0} gap={4.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(bar : view::View) {
-      daw_btn(bar, "MIXER", fn() { s.editor_tab.set(0) }, active_by=fn() { s.editor_tab.get() == 0 }, height=20.0, pad_x=8.0)
-      daw_btn(bar, "PIANO ROLL", fn() { s.editor_tab.set(1) }, active_by=fn() { s.editor_tab.get() == 1 }, height=20.0, pad_x=8.0)
-      daw_btn(bar, "EVENT LIST", fn() { s.editor_tab.set(2) }, active_by=fn() { s.editor_tab.get() == 2 }, height=20.0, pad_x=8.0)
-      daw_btn(bar, "STEP SEQUENCER", fn() { s.editor_tab.set(3) }, active_by=fn() { s.editor_tab.get() == 3 }, height=20.0, pad_x=8.0)
-      daw_btn(bar, "SCORE", fn() { s.editor_tab.set(4) }, active_by=fn() { s.editor_tab.get() == 4 }, height=20.0, pad_x=8.0)
+      daw_icon_label_btn(bar, Icon::Mixer, "MIXER", fn() { s.editor_tab.set(0) }, active_by=fn() { s.editor_tab.get() == 0 }, height=20.0, pad_x=7.0, icon_size=11.5)
+      daw_icon_label_btn(bar, Icon::Keyboard, "PIANO ROLL", fn() { s.editor_tab.set(1) }, active_by=fn() { s.editor_tab.get() == 1 }, height=20.0, pad_x=7.0, icon_size=11.5)
+      daw_icon_label_btn(bar, Icon::EventList, "EVENT LIST", fn() { s.editor_tab.set(2) }, active_by=fn() { s.editor_tab.get() == 2 }, height=20.0, pad_x=7.0, icon_size=11.5)
+      daw_icon_label_btn(bar, Icon::StepSeq, "STEP SEQUENCER", fn() { s.editor_tab.set(3) }, active_by=fn() { s.editor_tab.get() == 3 }, height=20.0, pad_x=7.0, icon_size=11.5)
+      daw_icon_label_btn(bar, Icon::Score, "SCORE", fn() { s.editor_tab.set(4) }, active_by=fn() { s.editor_tab.get() == 4 }, height=20.0, pad_x=7.0, icon_size=11.5)
 
       let _ = <ui::Box in={bar} grow={1.0} />
 

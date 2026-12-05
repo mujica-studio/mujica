@@ -51,6 +51,13 @@ rev = "88db86685deae9fb81b4c89b091ff6f3623401fd"
 subdir = "packages/paint"
 
 [[package]]
+name = "pixels"
+git = "https://github.com/AFK-surf/invar.git"
+ref = "rev:88db86685deae9fb81b4c89b091ff6f3623401fd"
+rev = "88db86685deae9fb81b4c89b091ff6f3623401fd"
+subdir = "packages/pixels"
+
+[[package]]
 name = "signals"
 git = "https://github.com/AFK-surf/invar.git"
 ref = "rev:88db86685deae9fb81b4c89b091ff6f3623401fd"

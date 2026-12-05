@@ -1,0 +1,265 @@
+// Unified Flat Slate Dark DAW Vector Icon Set (16x16 logical viewBox, 1.4px stroke weight).
+// Rendered natively on the GPU via Invar `pixels::Vector` + `paint::vector_shapes` + `view::View::shapes`
+// for crisp resolution-independent rendering on both native desktop and WebGPU/WebGL2.
+
+import "paint"
+import "pixels"
+import "ui"
+import "view"
+
+pub enum Icon {
+  Library
+  Inspector
+  Editor
+  Rewind
+  Stop
+  Play
+  Pause
+  Record
+  Cycle
+  Metronome
+  Keyboard
+  Panic
+  Minus
+  Plus
+  FolderOpen
+  Save
+  MusicNote
+  Quantize
+  Split
+  Undo
+  Redo
+  Automation
+  SmartTempo
+  Marker
+  ExportMidi
+  Waveform
+  Stems
+  Video
+  Tracks
+  Perform
+  Pointer
+  Pencil
+  Scissors
+  Mixer
+  EventList
+  StepSeq
+  Score
+  Refresh
+}
+
+fn vp_stroke(d : String, w~ : Double = 1.4) -> pixels::VectorPath {
+  pixels::VectorPath::{
+    d: d,
+    fill: 0L,
+    stroke: 0xFFFFFFFFL,
+    width: w,
+    even_odd: false,
+    sx: 1.0,
+    sy: 1.0,
+    tx: 0.0,
+    ty: 0.0,
+  }
+}
+
+fn vp_fill(d : String) -> pixels::VectorPath {
+  pixels::VectorPath::{
+    d: d,
+    fill: 0xFFFFFFFFL,
+    stroke: 0L,
+    width: 0.0,
+    even_odd: false,
+    sx: 1.0,
+    sy: 1.0,
+    tx: 0.0,
+    ty: 0.0,
+  }
+}
+
+fn icon_vector(icon : Icon) -> pixels::Vector {
+  let layers : Array[pixels::VectorPath] = match icon {
+    Library => [
+      vp_stroke("M3 2.5H13A1.5 1.5 0 0 1 14.5 4V12A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V4A1.5 1.5 0 0 1 3 2.5Z"),
+      vp_stroke("M6 2.5V13.5M3.2 5.5H4.7M3.2 8H4.7M3.2 10.5H4.7"),
+    ]
+    Inspector => [
+      vp_stroke("M8 1.8A6.2 6.2 0 1 1 8 14.2A6.2 6.2 0 1 1 8 1.8Z"),
+      vp_stroke("M8 7.2V11.3"),
+      vp_fill("M8 4A0.9 0.9 0 1 1 8 5.8A0.9 0.9 0 1 1 8 4Z"),
+    ]
+    Editor => [
+      vp_stroke("M2.6 2.5H13.4A1.2 1.2 0 0 1 14.6 3.7V12.3A1.2 1.2 0 0 1 13.4 13.5H2.6A1.2 1.2 0 0 1 1.4 12.3V3.7A1.2 1.2 0 0 1 2.6 2.5Z"),
+      vp_stroke("M1.5 8.5H14.5"),
+      vp_fill("M3.6 10.4H7.2V11.8H3.6Z M8.8 10.4H12.4V11.8H8.8Z"),
+    ]
+    Rewind => [
+      vp_fill("M7.8 3.5V12.5L2 8Z M14.2 3.5V12.5L8.4 8Z"),
+    ]
+    Stop => [
+      vp_fill("M4.6 3.6H11.4A1 1 0 0 1 12.4 4.6V11.4A1 1 0 0 1 11.4 12.4H4.6A1 1 0 0 1 3.6 11.4V4.6A1 1 0 0 1 4.6 3.6Z"),
+    ]
+    Play => [
+      vp_fill("M4.6 2.8L13.2 8L4.6 13.2Z"),
+    ]
+    Pause => [
+      vp_fill("M4 3H6.7V13H4Z M9.3 3H12V13H9.3Z"),
+    ]
+    Record => [
+      vp_fill("M8 3.4A4.6 4.6 0 1 1 8 12.6A4.6 4.6 0 1 1 8 3.4Z"),
+    ]
+    Cycle => [
+      vp_stroke("M2.5 8.8V7.2A2.8 2.8 0 0 1 5.3 4.4H13.1 M11.1 2.4L13.3 4.4L11.1 6.4 M13.5 7.2V8.8A2.8 2.8 0 0 1 10.7 11.6H2.9 M4.9 13.6L2.7 11.6L4.9 9.6"),
+    ]
+    Metronome => [
+      vp_stroke("M5.6 2H10.4L13 13.8H3Z M8 11.2L11.6 4.8"),
+    ]
+    Keyboard => [
+      vp_stroke("M2.6 3.5H13.4A1.1 1.1 0 0 1 14.5 4.6V11.4A1.1 1.1 0 0 1 13.4 12.5H2.6A1.1 1.1 0 0 1 1.5 11.4V4.6A1.1 1.1 0 0 1 2.6 3.5Z"),
+      vp_fill("M4.2 3.5H6V8.5H4.2Z M7.1 3.5H8.9V8.5H7.1Z M10 3.5H11.8V8.5H10Z"),
+    ]
+    Panic => [
+      vp_stroke("M2.2 6.1H4.8L8 3.2V12.8L4.8 9.9H2.2Z"),
+      vp_stroke("M10.4 5.8L14 10.2M14 5.8L10.4 10.2"),
+    ]
+    Minus => [
+      vp_stroke("M3.5 8H12.5", w=1.6),
+    ]
+    Plus => [
+      vp_stroke("M8 3.5V12.5M3.5 8H12.5", w=1.6),
+    ]
+    FolderOpen => [
+      vp_stroke("M2.2 4.2A1.2 1.2 0 0 1 3.4 3H6.3L7.6 4.6H12.6A1.2 1.2 0 0 1 13.8 5.8V11.8A1.2 1.2 0 0 1 12.6 13H3.4A1.2 1.2 0 0 1 2.2 11.8Z"),
+    ]
+    Save => [
+      vp_stroke("M3.2 2.2H11.1L13.8 4.9V12.8A1 1 0 0 1 12.8 13.8H3.2A1 1 0 0 1 2.2 12.8V3.2A1 1 0 0 1 3.2 2.2Z"),
+      vp_stroke("M5 2.2V5.7H10.4V2.2 M4.8 13.8V9.2H11.2V13.8", w=1.2),
+    ]
+    MusicNote => [
+      vp_stroke("M6.4 11.4V3.6L13 2.3V9.8"),
+      vp_fill("M4.7 10.1A2 1.5 0 1 1 4.7 13.1A2 1.5 0 1 1 4.7 10.1Z M11.3 8.5A2 1.5 0 1 1 11.3 11.5A2 1.5 0 1 1 11.3 8.5Z"),
+    ]
+    Quantize => [
+      vp_stroke("M2.5 2.5V13.5M8 2.5V13.5M13.5 2.5V13.5", w=1.1),
+      vp_fill("M2.5 4.4H6.4V6.8H2.5Z M8 9.2H11.9V11.6H8Z"),
+    ]
+    Split => [
+      vp_stroke("M2 5.2H6V10.8H2Z M10 5.2H14V10.8H10Z M8 2V14", w=1.3),
+    ]
+    Undo => [
+      vp_stroke("M5.6 3.2L2.4 6.2L5.6 9.2 M2.8 6.2H9.5A3.4 3.4 0 0 1 9.5 13H6.4"),
+    ]
+    Redo => [
+      vp_stroke("M10.4 3.2L13.6 6.2L10.4 9.2 M13.2 6.2H6.5A3.4 3.4 0 0 0 6.5 13H9.6"),
+    ]
+    Automation => [
+      vp_stroke("M2.2 12.2L6.1 5.4L10.2 9.8L13.8 3.6"),
+      vp_fill("M6.1 4A1.4 1.4 0 1 1 6.1 6.8A1.4 1.4 0 1 1 6.1 4Z M10.2 8.4A1.4 1.4 0 1 1 10.2 11.2A1.4 1.4 0 1 1 10.2 8.4Z"),
+    ]
+    SmartTempo => [
+      vp_stroke("M1.6 8H4.4L6.2 3.2L9.4 12.8L11.2 8H14.4"),
+    ]
+    Marker => [
+      vp_stroke("M3.8 2.2V13.8 M3.8 2.8H12.6L10.4 6L12.6 9.2H3.8"),
+    ]
+    ExportMidi => [
+      vp_stroke("M8 2A6 6 0 1 1 8 14A6 6 0 1 1 8 2Z", w=1.3),
+      vp_fill("M8 10.1A0.85 0.85 0 1 1 8 11.8A0.85 0.85 0 1 1 8 10.1Z M5.4 9.1A0.85 0.85 0 1 1 5.4 10.8A0.85 0.85 0 1 1 5.4 9.1Z M10.6 9.1A0.85 0.85 0 1 1 10.6 10.8A0.85 0.85 0 1 1 10.6 9.1Z M4.4 6.5A0.85 0.85 0 1 1 4.4 8.2A0.85 0.85 0 1 1 4.4 6.5Z M11.6 6.5A0.85 0.85 0 1 1 11.6 8.2A0.85 0.85 0 1 1 11.6 6.5Z"),
+    ]
+    Waveform => [
+      vp_stroke("M2.2 6.8V9.2 M4.5 4.8V11.2 M6.8 2.6V13.4 M9.2 4.6V11.4 M11.5 6V10 M13.8 7V9", w=1.5),
+    ]
+    Stems => [
+      vp_stroke("M8 2.4L13.8 5.2L8 8L2.2 5.2Z M2.2 8.2L8 11L13.8 8.2 M2.2 11L8 13.8L13.8 11", w=1.25),
+    ]
+    Video => [
+      vp_stroke("M2.6 4H9.8A1 1 0 0 1 10.8 5V11A1 1 0 0 1 9.8 12H2.6A1 1 0 0 1 1.6 11V5A1 1 0 0 1 2.6 4Z M10.8 6.8L14.4 4.8V11.2L10.8 9.2Z", w=1.3),
+    ]
+    Tracks => [
+      vp_stroke("M2 4H4.8M2 8H4.8M2 12H4.8", w=1.5),
+      vp_fill("M6.4 2.8H14V5.2H6.4Z M6.4 6.8H12.2V9.2H6.4Z M8.2 10.8H14V13.2H8.2Z"),
+    ]
+    Perform => [
+      vp_stroke("M1.8 11.4H14.2", w=1.3),
+      vp_fill("M3 2.8H5.2V9.6H3Z M6.9 5H9.1V9.6H6.9Z M10.8 2H13V7.8H10.8Z M2.6 12.6H4.8V14H2.6Z M6.9 12.6H9.1V14H6.9Z M11.2 12.6H13.4V14H11.2Z"),
+    ]
+    Pointer => [
+      vp_fill("M3.8 2.2L12.6 8.5L8.4 9.3L6.2 13.6Z"),
+    ]
+    Pencil => [
+      vp_stroke("M10.8 2.2L13.8 5.2L5.8 13.2H2.8V10.2Z M9.2 3.8L12.2 6.8"),
+    ]
+    Scissors => [
+      vp_stroke("M4.4 3.4A1.8 1.8 0 1 1 4.4 7A1.8 1.8 0 1 1 4.4 3.4Z M4.4 9A1.8 1.8 0 1 1 4.4 12.6A1.8 1.8 0 1 1 4.4 9Z M13.4 3.6L6 9.8 M13.4 12.4L6 6.2", w=1.3),
+    ]
+    Mixer => [
+      vp_stroke("M4 2.2V13.8M8 2.2V13.8M12 2.2V13.8", w=1.3),
+      vp_fill("M2.4 8.5H5.6V10.6H2.4Z M6.4 4.5H9.6V6.6H6.4Z M10.4 10H13.6V12.1H10.4Z"),
+    ]
+    EventList => [
+      vp_stroke("M5.8 4H13.6M5.8 8H13.6M5.8 12H13.6", w=1.4),
+      vp_fill("M2.8 3.1A0.9 0.9 0 1 1 2.8 4.9A0.9 0.9 0 1 1 2.8 3.1Z M2.8 7.1A0.9 0.9 0 1 1 2.8 8.9A0.9 0.9 0 1 1 2.8 7.1Z M2.8 11.1A0.9 0.9 0 1 1 2.8 12.9A0.9 0.9 0 1 1 2.8 11.1Z"),
+    ]
+    StepSeq => [
+      vp_fill("M2 3.5H4.6V6.8H2Z M5.6 3.5H8.2V6.8H5.6Z M12.8 3.5H14.5V6.8H12.8Z M2 9.2H4.6V12.5H2Z M9.2 9.2H11.8V12.5H9.2Z"),
+      vp_stroke("M9.4 3.8H11.6V6.5H9.4Z M5.8 9.5H8V12.2H5.8Z M12.9 9.5H14.3V12.2H12.9Z", w=1.1),
+    ]
+    Score => [
+      vp_stroke("M1.8 4.5H14.2M1.8 8H14.2M1.8 11.5H14.2", w=1.0),
+      vp_stroke("M9.8 10.6V2.6L13.2 3.8", w=1.4),
+      vp_fill("M7.8 9.2A2.2 1.6 0 1 1 7.8 12.4A2.2 1.6 0 1 1 7.8 9.2Z"),
+    ]
+    Refresh => [
+      vp_stroke("M13.2 8A5.2 5.2 0 1 1 11.7 4.3 M11.9 2.2V4.8H9.2"),
+    ]
+  }
+  pixels::Vector::{ w: 16.0, h: 16.0, layers: layers }
+}
+
+/// Convert a unified `Icon` into GPU `paint::Shape`s tinted to `color`.
+pub fn icon_shapes(icon : Icon, size : Double, color : Int64) -> Array[paint::Shape] {
+  paint::vector_shapes(icon_vector(icon), size, 2.0, tint=color)
+}
+
+/// Mount a static or reactive GPU vector icon inside `parent`.
+pub fn daw_icon(
+  parent : view::View,
+  icon : Icon,
+  size~ : Double = 14.0,
+  color~ : Int64 = c_text_sec,
+  color_by? : () -> Int64,
+) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    width={size}
+    height={size}
+    rigid
+    ref_view={fn(v : view::View) {
+      match color_by {
+        Some(f) => {
+          let _ = v.shapes(view::Live::By(fn() { icon_shapes(icon, size, f()) }))
+        }
+        None => {
+          let _ = v.shapes(view::Live::Is(icon_shapes(icon, size, color)))
+        }
+      }
+    }}
+  />
+}
+
+/// Mount a dynamic GPU vector icon (e.g. Play <-> Pause) inside `parent`.
+pub fn daw_icon_dyn(
+  parent : view::View,
+  icon_by : () -> Icon,
+  size~ : Double = 14.0,
+  color_by~ : () -> Int64,
+) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    width={size}
+    height={size}
+    rigid
+    ref_view={fn(v : view::View) {
+      let _ = v.shapes(view::Live::By(fn() { icon_shapes(icon_by(), size, color_by()) }))
+    }}
+  />
+}

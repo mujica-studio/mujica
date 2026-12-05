@@ -232,14 +232,224 @@ pub fn daw_toolbar_item(
         if dimmed {
           c_text_disabled
         } else {
-          match active_by {
-            Some(f) => if f() { c_accent } else { c_text_sec }
-            None => c_text_sec
-          }
-        }
-      }}
+      match active_by {
+        Some(f) => if f() { c_accent } else { c_text_sec }
+        None => c_text_sec
+      }
+    }
+  }}
     />
   </ui::Box>
+}
+
+/// Compact flat DAW icon-only button (`26x24px` default, crisp 16x16 GPU vector icon + semantic a11y label).
+pub fn daw_icon_btn(
+  parent : view::View,
+  icon : Icon,
+  label : String,
+  on_press : () -> Unit,
+  active_by? : () -> Bool,
+  accent_bg~ : Int64 = c_accent_bg,
+  accent_fg~ : Int64 = c_accent,
+  idle_fg~ : Int64 = c_text_sec,
+  width~ : Double = 26.0,
+  height~ : Double = 24.0,
+  icon_size~ : Double = 14.0,
+  disabled~ : Bool = false,
+) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    width={width}
+    height={height}
+    center
+    rigid
+    radius={3.0}
+    border_color={c_line}
+    border_width={1.0}
+    bg_by={fn() {
+      if disabled {
+        c_panel
+      } else {
+        match active_by {
+          Some(f) => if f() { accent_bg } else { c_field }
+          None => c_field
+        }
+      }
+    }}
+    on_press={fn() {
+      if !disabled { on_press() }
+    }}
+    ref_view={fn(v : view::View) {
+      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=label))))
+      match active_by {
+        Some(f) => {
+          daw_icon(v, icon, size=icon_size, color_by=fn() {
+            if disabled { c_text_disabled } else if f() { accent_fg } else { idle_fg }
+          })
+        }
+        None => {
+          let col = if disabled { c_text_disabled } else { idle_fg }
+          daw_icon(v, icon, size=icon_size, color=col)
+        }
+      }
+    }}
+  />
+}
+
+/// Dynamic-icon flat DAW button (e.g., Play <-> Pause) with fixed width for zero layout shift.
+pub fn daw_icon_btn_dyn(
+  parent : view::View,
+  icon_by : () -> Icon,
+  label_by : () -> String,
+  on_press : () -> Unit,
+  active_by : () -> Bool,
+  accent_bg~ : Int64 = c_play_bg,
+  accent_fg~ : Int64 = c_play,
+  idle_fg~ : Int64 = c_text,
+  width~ : Double = 30.0,
+  height~ : Double = 24.0,
+  icon_size~ : Double = 14.0,
+) -> Unit {
+  let _ = <ui::Box
+    in={parent}
+    width={width}
+    height={height}
+    center
+    rigid
+    radius={3.0}
+    border_color={c_line}
+    border_width={1.0}
+    bg_by={fn() { if active_by() { accent_bg } else { c_field } }}
+    on_press={on_press}
+    ref_view={fn(v : view::View) {
+      let _ = v.says(view::Live::By(fn() { Some(view::said(view::Role::Button, label=label_by())) }))
+      daw_icon_dyn(v, icon_by, size=icon_size, color_by=fn() {
+        if active_by() { accent_fg } else { idle_fg }
+      })
+    }}
+  />
+}
+
+/// Compact flat DAW button with leading vector icon + label (for pane/editor tabs).
+pub fn daw_icon_label_btn(
+  parent : view::View,
+  icon : Icon,
+  label : String,
+  on_press : () -> Unit,
+  active_by? : () -> Bool,
+  accent_bg~ : Int64 = c_accent_bg,
+  accent_fg~ : Int64 = c_accent,
+  height~ : Double = 20.0,
+  pad_x~ : Double = 7.0,
+  icon_size~ : Double = 12.0,
+) -> Unit {
+  let _ = <ui::Row
+    in={parent}
+    height={height}
+    pad_x={pad_x}
+    gap={4.0}
+    align={.Middle}
+    rigid
+    radius={3.0}
+    border_color={c_line}
+    border_width={1.0}
+    bg_by={fn() {
+      match active_by {
+        Some(f) => if f() { accent_bg } else { c_field }
+        None => c_field
+      }
+    }}
+    on_press={on_press}
+    ref_view={fn(v : view::View) {
+      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=label))))
+      match active_by {
+        Some(f) => {
+          daw_icon(v, icon, size=icon_size, color_by=fn() {
+            if f() { accent_fg } else { c_text_sec }
+          })
+        }
+        None => daw_icon(v, icon, size=icon_size, color=c_text_sec)
+      }
+      let _ = <ui::Text
+        in={v}
+        text={label}
+        size={10.5}
+        weight={500}
+        color_by={fn() {
+          match active_by {
+            Some(f) => if f() { accent_fg } else { c_text_sec }
+            None => c_text
+          }
+        }}
+      />
+    }}
+  />
+}
+
+/// Compact secondary toolbar action item with unified vector icon + optional short label.
+pub fn daw_icon_toolbar_item(
+  parent : view::View,
+  icon : Icon,
+  label : String,
+  on_press : () -> Unit,
+  a11y_label~ : String = "",
+  show_label~ : Bool = true,
+  dimmed~ : Bool = false,
+  active_by? : () -> Bool,
+  icon_size~ : Double = 13.0,
+) -> Unit {
+  let semantic = if a11y_label != "" { a11y_label } else { label }
+  let px = if show_label { 6.0 } else { 5.0 }
+  let _ = <ui::Row
+    in={parent}
+    height={22.0}
+    pad_x={px}
+    gap={4.0}
+    align={.Middle}
+    rigid
+    radius={3.0}
+    bg_by={fn() {
+      match active_by {
+        Some(f) => if f() { c_accent_bg } else { 0x00000000L }
+        None => 0x00000000L
+      }
+    }}
+    on_press={fn() {
+      if !dimmed { on_press() }
+    }}
+    ref_view={fn(v : view::View) {
+      let _ = v.says(view::Live::Is(Some(view::said(view::Role::Button, label=semantic))))
+      match active_by {
+        Some(f) => {
+          daw_icon(v, icon, size=icon_size, color_by=fn() {
+            if dimmed { c_text_disabled } else if f() { c_accent } else { c_text_sec }
+          })
+        }
+        None => {
+          let col = if dimmed { c_text_disabled } else { c_text_sec }
+          daw_icon(v, icon, size=icon_size, color=col)
+        }
+      }
+      if show_label {
+        let _ = <ui::Text
+          in={v}
+          text={label}
+          size={11.0}
+          weight={500}
+          color_by={fn() {
+            if dimmed {
+              c_text_disabled
+            } else {
+              match active_by {
+                Some(f) => if f() { c_accent } else { c_text_sec }
+                None => c_text_sec
+              }
+            }
+          }}
+        />
+      }
+    }}
+  />
 }
 
 /// Compact 2-column Inspector parameter row (`label` left, flat `#15191f` value field right).

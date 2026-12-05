@@ -8,6 +8,8 @@ mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.7.0
 mujica_stage = { git = "https://github.com/mujica-studio/stage.git", tag = "v0.7.0" }
 mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.7.0" }
 hostapi = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/hostapi" }
+paint = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/paint" }
+pixels = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/pixels" }
 signals = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/signals" }
 view = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/view" }
 ui = { git = "https://github.com/AFK-surf/invar.git", rev = "88db86685deae9fb81b4c89b091ff6f3623401fd", subdir = "packages/ui" }

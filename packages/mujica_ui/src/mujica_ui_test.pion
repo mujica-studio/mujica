@@ -90,7 +90,7 @@ test "daw_transport_and_editing_undo_redo" {
   // Play -> advance frames -> Pause
   t.click(view::Role::Button, label="Play")
   t.frame(ms=16.0)
-  debug_assert(t.find("Pause").is_some(), "Play switched to Pause")
+  debug_assert(t.query(view::Role::Button, label="Pause").is_some(), "Play switched to Pause")
   let mut k = 0
   while k < 10 {
     t.frame(ms=16.0)
@@ -98,7 +98,7 @@ test "daw_transport_and_editing_undo_redo" {
   }
   t.click(view::Role::Button, label="Pause")
   t.frame(ms=16.0)
-  debug_assert(t.find("Play").is_some(), "Pause switched back to Play")
+  debug_assert(t.query(view::Role::Button, label="Play").is_some(), "Pause switched back to Play")
 
   // Add Track -> Undo -> Redo
   t.click(view::Role::Button, label="New Track")
@@ -335,6 +335,82 @@ test "daw_v08_save_open_drop_mid_mujica_and_live_webmidi" {
   t.click(view::Role::Button, label="Rec")
   t.frame(ms=16.0)
   debug_assert(t.find("Recorded ").is_some(), "WebMIDI notes committed to track on Rec stop")
+
+  worker.close()
+  t.dispose()
+}
+
+test "daw_lcd_zero_horizontal_wobble_and_unified_icons" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // Verify unified icon buttons preserve their semantic roles & labels
+  debug_assert(t.query(view::Role::Button, label="Lib").is_some(), "Lib icon button")
+  debug_assert(t.query(view::Role::Button, label="Insp").is_some(), "Insp icon button")
+  debug_assert(t.query(view::Role::Button, label="Edit").is_some(), "Edit icon button")
+  debug_assert(t.query(view::Role::Button, label="<<").is_some(), "Rewind icon button")
+  debug_assert(t.query(view::Role::Button, label="Stop").is_some(), "Stop icon button")
+  debug_assert(t.query(view::Role::Button, label="Play").is_some(), "Play icon button")
+  debug_assert(t.query(view::Role::Button, label="Rec").is_some(), "Rec icon button")
+  debug_assert(t.query(view::Role::Button, label="Cycle").is_some(), "Cycle icon button")
+  debug_assert(t.query(view::Role::Button, label="Metro").is_some(), "Metronome icon button")
+  debug_assert(t.query(view::Role::Button, label="Keys").is_some(), "Keys icon button")
+  debug_assert(t.query(view::Role::Button, label="Panic").is_some(), "Panic icon button")
+  debug_assert(t.query(view::Role::Button, label="Pointer").is_some(), "Pointer icon button")
+  debug_assert(t.query(view::Role::Button, label="Pencil").is_some(), "Pencil icon button")
+  debug_assert(t.query(view::Role::Button, label="Scissors").is_some(), "Scissors icon button")
+
+  let find_x = fn(label : String) -> Double {
+    match t.find(label) {
+      Some((x, _)) => x
+      None => {
+        debug_assert(false, "missing LCD label " + label)
+        -1.0
+      }
+    }
+  }
+
+  // Record baseline X coordinates of TIME, TEMPO, and SIGNATURE labels at t=0
+  let time_x0 = find_x("TIME")
+  let tempo_x0 = find_x("TEMPO")
+  let sig_x0 = find_x("SIGNATURE")
+
+  // Start playback and advance through 1-digit, 2-digit, and 3-digit ticks & multi-bar positions
+  t.click(view::Role::Button, label="Play")
+  let mut step = 0
+  while step < 25 {
+    // Advance by 83ms per step (~2.075s total) to hit varied 1/2/3-digit tick values & bar/beat transitions
+    t.frame(ms=83.0)
+    let time_x = find_x("TIME")
+    let tempo_x = find_x("TEMPO")
+    let sig_x = find_x("SIGNATURE")
+    debug_assert((time_x - time_x0).abs() < 0.01, "TIME column must not wobble horizontally during playback")
+    debug_assert((tempo_x - tempo_x0).abs() < 0.01, "TEMPO column must not wobble horizontally during playback")
+    debug_assert((sig_x - sig_x0).abs() < 0.01, "SIGNATURE column must not wobble horizontally during playback")
+    step += 1
+  }
+
+  // Also test BPM changes (2-digit -> 3-digit BPM) do not shift TIME, TEMPO, or SIGNATURE
+  let mut b = 0
+  while b < 25 {
+    t.click(view::Role::Button, label="BPM+")
+    b += 1
+  }
+  t.frame(ms=16.0)
+  let time_x2 = find_x("TIME")
+  let tempo_x2 = find_x("TEMPO")
+  let sig_x2 = find_x("SIGNATURE")
+  debug_assert((time_x2 - time_x0).abs() < 0.01, "TIME column stable after 3-digit BPM")
+  debug_assert((tempo_x2 - tempo_x0).abs() < 0.01, "TEMPO column stable after 3-digit BPM")
+  debug_assert((sig_x2 - sig_x0).abs() < 0.01, "SIGNATURE column stable after 3-digit BPM")
 
   worker.close()
   t.dispose()
