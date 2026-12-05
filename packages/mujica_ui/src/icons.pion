@@ -46,6 +46,7 @@ pub enum Icon {
   StepSeq
   Score
   Refresh
+  Share
 }
 
 fn vp_stroke(d : String, w~ : Double = 1.4) -> pixels::VectorPath {
@@ -210,6 +211,10 @@ fn icon_vector(icon : Icon) -> pixels::Vector {
     ]
     Refresh => [
       vp_stroke("M13.2 8A5.2 5.2 0 1 1 11.7 4.3 M11.9 2.2V4.8H9.2"),
+    ]
+    Share => [
+      vp_stroke("M8 10.5V2.4 M5.1 5.2L8 2.3L10.9 5.2"),
+      vp_stroke("M3 8.8V12.8C3 13.4 3.4 13.8 4 13.8H12C12.6 13.8 13 13.4 13 12.8V8.8"),
     ]
   }
   pixels::Vector::{ w: 16.0, h: 16.0, layers: layers }

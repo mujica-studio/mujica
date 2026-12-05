@@ -1,0 +1,35 @@
+{
+  "name": "mujica-studio",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "mujica.divcat.net", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "../web",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": [
+      "/",
+      "/index.html",
+      "/p/*",
+      "/og/*",
+      "/gallery",
+      "/gallery/*",
+      "/api/*",
+      "/sitemap.xml",
+      "/robots.txt",
+      "/oembed"
+    ]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "PIECES_KV",
+      "id": "2ce7b5056953444da5a4dcad7b65cb65"
+    }
+  ],
+  "vars": {
+    "PUBLIC_ORIGIN": "https://mujica.divcat.net"
+  }
+}

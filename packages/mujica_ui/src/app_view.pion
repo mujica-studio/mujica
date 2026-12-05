@@ -36,6 +36,9 @@ pub fn build_view(
   ui::on_message_said("webmidi", fn(payload : String, _ : Option[Bytes]) -> Bool {
     s.handle_webmidi_message(payload)
   })
+  ui::on_message_said("studio_cmd", fn(payload : String, _ : Option[Bytes]) -> Bool {
+    s.handle_studio_cmd(payload)
+  })
 
   // 60Hz deterministic frame loop for playback scheduling, meter decay, and live trails
   let _ = root.while_active_every(16.0, fn() -> Unit {
@@ -194,13 +197,16 @@ pub fn build_view(
   let _ = root.ground(view::Live::Is(c_void))
 
   let _ = <ui::Col in={root} fill bg={c_void} clip ref_view={fn(col : view::View) {
-    // 1. Top Control Bar (46px)
-    build_control_bar(col, s)
-    daw_hsep(col)
+    // 0. Cinema Player Bar (shown only on published /p/<slug> & embed views)
+    build_player_bar(col, s)
 
-    // 2. Secondary Toolbar (30px)
-    build_toolbar(col, s)
-    daw_hsep(col)
+    // 1+2. Full DAW Top Chrome (Control Bar + Secondary Toolbar)
+    let _ = <ui::Col in={col} shown_by={fn() { !s.player_mode.get() }} rigid ref_view={fn(top : view::View) {
+      build_control_bar(top, s)
+      daw_hsep(top)
+      build_toolbar(top, s)
+      daw_hsep(top)
+    }} />
 
     // 3. Main DAW Body Row
     let _ = <ui::Row in={col} grow={1.0} clip ref_view={fn(body : view::View) {
@@ -212,16 +218,20 @@ pub fn build_view(
 
       // Center DAW Workspace Column
       let _ = <ui::Col in={body} grow={1.0} clip ref_view={fn(center : view::View) {
-        build_pane_header(center, s)
-        daw_hsep(center)
+        let _ = <ui::Col in={center} shown_by={fn() { !s.player_mode.get() }} rigid ref_view={fn(ph : view::View) {
+          build_pane_header(ph, s)
+          daw_hsep(ph)
+        }} />
         build_tracks_area(center, s)
         build_perform_area(center, s)
         build_bottom_editor(center, s)
       }} />
     }} />
 
-    // 4. Bottom Status Bar (24px)
-    daw_hsep(col)
-    build_status_bar(col, s)
+    // 4. Bottom Status Bar (24px, hidden in Cinema Player Mode)
+    let _ = <ui::Col in={col} shown_by={fn() { !s.player_mode.get() }} rigid ref_view={fn(bot : view::View) {
+      daw_hsep(bot)
+      build_status_bar(bot, s)
+    }} />
   }} />
 }

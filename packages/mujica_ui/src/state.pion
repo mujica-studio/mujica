@@ -64,6 +64,8 @@ pub struct DawState {
   pub split_pitch : signals::Signal[Int]
 
   // Layout panels (Logic Pro DAW structure)
+  pub player_mode : signals::Signal[Bool]
+  pub embed_mode : signals::Signal[Bool]
   pub library_open : signals::Signal[Bool]
   pub inspector_open : signals::Signal[Bool]
   pub editor_open : signals::Signal[Bool]
@@ -217,6 +219,8 @@ pub fn DawState::new(
     eri += 1
   }
   let dur_s = (mujica_midi::project_duration_secs(demo) * 10.0).round() / 10.0
+  let init_embed = ui::env("embed") == "1"
+  let init_player = init_embed || ui::env("mode") == "player"
   let s = DawState::{
     project_val: demo,
     proj_ver: signals::signal(0),
@@ -234,11 +238,13 @@ pub fn DawState::new(
     pos_secs: signals::signal(config.initial_pos_secs),
     bpm_val: signals::signal(demo.bpm),
     split_pitch: signals::signal(demo.split_pitch),
-    library_open: signals::signal(config.initial_library_open),
-    inspector_open: signals::signal(config.initial_inspector_open),
-    editor_open: signals::signal(config.initial_editor_open),
+    player_mode: signals::signal(init_player),
+    embed_mode: signals::signal(init_embed),
+    library_open: signals::signal(if init_player { false } else { config.initial_library_open }),
+    inspector_open: signals::signal(if init_player { false } else { config.initial_inspector_open }),
+    editor_open: signals::signal(if init_player { false } else { config.initial_editor_open }),
     editor_height: signals::signal(305.0),
-    main_view: signals::signal(config.initial_main_view),
+    main_view: signals::signal(if init_player { 1 } else { config.initial_main_view }),
     editor_tab: signals::signal(config.initial_editor_tab),
     library_tab: signals::signal(0),
     show_tempo_track: signals::signal(false),
@@ -1698,6 +1704,83 @@ pub fn DawState::export_musicxml(self : DawState) -> Unit {
   } else {
     self.status_msg.set("Exported MusicXML 4.0 (\{n} B · \{self.project_val.notes.length()} notes)")
   }
+}
+
+fn theme_slug(idx : Int) -> String {
+  match idx {
+    1 => "concert"
+    2 => "ember"
+    3 => "aurora"
+    _ => "obsidian"
+  }
+}
+
+/// Emit current project JSON + active stage theme to the browser host to open the Share & Publish modal.
+pub fn DawState::open_publish(self : DawState) -> Unit {
+  let theme = theme_slug(self.theme_idx.untracked())
+  let json = mujica_midi::encode_project_json(self.project_val)
+  hostapi::log("__MUJICA_PUBLISH__:\{theme}:\{json}")
+  self.status_msg.set("Share & Publish: \{self.project_val.title} (\{theme})")
+}
+
+/// Switch between full DAW studio mode and clean Cinema Perform Stage player mode.
+pub fn DawState::set_player_mode(self : DawState, on : Bool) -> Unit {
+  self.player_mode.set(on)
+  if on {
+    self.main_view.set(1)
+    self.library_open.set(false)
+    self.inspector_open.set(false)
+    self.editor_open.set(false)
+  } else {
+    self.embed_mode.set(false)
+    self.inspector_open.set(true)
+    self.editor_open.set(true)
+  }
+}
+
+/// Handle host-dispatched studio control commands (used by published /p/<slug> pages & embeds).
+pub fn DawState::handle_studio_cmd(self : DawState, payload : String) -> Bool {
+  if payload == "PLAY" {
+    if !self.playing.untracked() { self.toggle_play() }
+    return true
+  }
+  if payload == "PAUSE" {
+    if self.playing.untracked() { self.toggle_play() }
+    return true
+  }
+  if payload == "REWIND" {
+    self.stop_or_rewind()
+    return true
+  }
+  if payload == "PUBLISH" {
+    self.open_publish()
+    return true
+  }
+  if payload == "MODE:player" {
+    self.set_player_mode(true)
+    return true
+  }
+  if payload == "MODE:studio" {
+    self.set_player_mode(false)
+    return true
+  }
+  if payload == "THEME:obsidian" {
+    self.theme_idx.set(0)
+    return true
+  }
+  if payload == "THEME:concert" {
+    self.theme_idx.set(1)
+    return true
+  }
+  if payload == "THEME:ember" {
+    self.theme_idx.set(2)
+    return true
+  }
+  if payload == "THEME:aurora" {
+    self.theme_idx.set(3)
+    return true
+  }
+  false
 }
 
 pub fn DawState::export_midi(self : DawState) -> Unit {

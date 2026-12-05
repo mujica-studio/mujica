@@ -1,6 +1,8 @@
 # Build outputs & binaries
 out/
 web/mujica_web.wasm
+web/*.sf2
+worker/.wrangler/
 *.o
 *.a
 *.so

@@ -301,6 +301,85 @@ pub fn build_toolbar(parent : view::View, s : DawState) -> Unit {
       daw_icon_toolbar_item(p, Icon::Waveform, "WAV", fn() { s.bounce_wav() }, a11y_label="Bounce WAV")
       daw_icon_toolbar_item(p, Icon::Stems, "Stems", fn() { s.bounce_stems() })
       daw_icon_toolbar_item(p, Icon::Video, "Video", fn() { s.export_video() })
+      daw_vsep(p, h=14.0)
+      daw_icon_toolbar_item(
+        p,
+        Icon::Share,
+        "Publish",
+        fn() { s.open_publish() },
+        a11y_label="Share & Publish",
+        active_by=fn() { true },
+      )
+    }}
+  />
+}
+
+/// Sleek Cinema Player Header shown in published piece mode (`?mode=player` or `?embed=1`).
+pub fn build_player_bar(parent : view::View, s : DawState) -> Unit {
+  let _ = <ui::Row
+    in={parent}
+    height={38.0}
+    pad_x={12.0}
+    gap={8.0}
+    align={.Middle}
+    bg={c_chrome}
+    shown_by={fn() { s.player_mode.get() }}
+    rigid
+    ref_view={fn(bar : view::View) {
+      daw_icon_btn(bar, Icon::Rewind, "<<", fn() { s.seek_to_tick(0) }, idle_fg=c_text, height=24.0, width=26.0)
+      daw_icon_btn_dyn(
+        bar,
+        fn() { if s.playing.get() { Icon::Pause } else { Icon::Play } },
+        fn() { if s.playing.get() { "Pause" } else { "Play" } },
+        fn() { s.toggle_play() },
+        fn() { s.playing.get() },
+        accent_bg=c_play_bg,
+        accent_fg=c_play,
+        idle_fg=c_text,
+        width=30.0,
+        height=24.0,
+      )
+      daw_vsep(bar, h=18.0)
+
+      let _ = <ui::Col in={bar} gap={1.0} clip rigid>
+        <ui::Text
+          text_by={fn() { s.project().title }}
+          size={12.0}
+          weight={600}
+          color={c_text}
+        />
+        <ui::Text
+          text_by={fn() {
+            let p = s.project()
+            let t = format_hms_ms(s.pos_secs.get())
+            "\{t} · \{s.bpm_val.get().round().to_int()} BPM · \{p.time_sig_num}/\{p.time_sig_den} · \{p.notes.length()} notes"
+          }}
+          size={9.0}
+          weight={500}
+          color={c_text_dim}
+        />
+      </ui::Col>
+
+      let _ = <ui::Box in={bar} grow={1.0} />
+
+      // Compact theme pills (hidden in ultra-compact embed mode)
+      let _ = <ui::Row in={bar} gap={3.0} align={.Middle} shown_by={fn() { !s.embed_mode.get() }} rigid ref_view={fn(tp : view::View) {
+        daw_toolbar_item(tp, "Obsidian", fn() { s.theme_idx.set(0) }, active_by=fn() { s.theme_idx.get() == 0 })
+        daw_toolbar_item(tp, "Concert", fn() { s.theme_idx.set(1) }, active_by=fn() { s.theme_idx.get() == 1 })
+        daw_toolbar_item(tp, "Ember", fn() { s.theme_idx.set(2) }, active_by=fn() { s.theme_idx.get() == 2 })
+        daw_toolbar_item(tp, "Aurora", fn() { s.theme_idx.set(3) }, active_by=fn() { s.theme_idx.get() == 3 })
+      }} />
+
+      daw_vsep(bar, h=18.0)
+      daw_icon_toolbar_item(bar, Icon::Share, "Share", fn() { s.open_publish() }, a11y_label="Share Piece")
+      daw_icon_toolbar_item(
+        bar,
+        Icon::Tracks,
+        "Studio",
+        fn() { s.set_player_mode(false) },
+        a11y_label="Open in Studio",
+        active_by=fn() { true },
+      )
     }}
   />
 }

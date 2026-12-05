@@ -416,3 +416,40 @@ test "daw_lcd_zero_horizontal_wobble_and_unified_icons" {
   t.dispose()
 }
 
+test "daw_publish_and_cinema_player_mode" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // 1. Clicking Publish triggers Share & Publish bridge status
+  debug_assert(t.query(view::Role::Button, label="Share & Publish").is_some(), "Publish toolbar button exists")
+  t.click(view::Role::Button, label="Share & Publish")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Share & Publish:").is_some(), "Publish updated status with active theme")
+
+  // 2. Host studio_cmd switches to Cinema Player Mode, switches theme, starts playback, and returns to Studio
+  t.post("studio_cmd", "MODE:player")
+  t.post("studio_cmd", "THEME:aurora")
+  t.frame(ms=16.0)
+  debug_assert(t.query(view::Role::Button, label="Open in Studio").is_some(), "Cinema Player bar displays Open in Studio")
+  debug_assert(t.query(view::Role::Button, label="Share Piece").is_some(), "Cinema Player bar displays Share Piece")
+
+  t.post("studio_cmd", "PLAY")
+  t.frame(ms=32.0)
+  debug_assert(t.query(view::Role::Button, label="Pause").is_some(), "PLAY command started playback")
+
+  t.click(view::Role::Button, label="Open in Studio")
+  t.frame(ms=16.0)
+  debug_assert(t.query(view::Role::Button, label="Share & Publish").is_some(), "Open in Studio restored full DAW toolbar")
+
+  worker.close()
+  t.dispose()
+}
+
