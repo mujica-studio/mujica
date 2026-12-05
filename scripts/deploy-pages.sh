@@ -47,6 +47,10 @@ VERSION="$(grep -m1 '^version' "$ROOT/packages/mujica_web/pion.toml" | sed -E 's
 git -C "$STAGE" init -b gh-pages >/dev/null
 git -C "$STAGE" config core.autocrlf false
 git -C "$STAGE" config core.safecrlf false
+USER_NAME="$(git -C "$ROOT" config user.name || true)"
+USER_EMAIL="$(git -C "$ROOT" config user.email || true)"
+if [[ -n "$USER_NAME" ]]; then git -C "$STAGE" config user.name "$USER_NAME"; fi
+if [[ -n "$USER_EMAIL" ]]; then git -C "$STAGE" config user.email "$USER_EMAIL"; fi
 git -C "$STAGE" add -A
 git -C "$STAGE" commit -m "deploy: Mujica Studio v${VERSION} WebGL2 + WASM to GitHub Pages" >/dev/null
 git -C "$STAGE" remote add origin "$REMOTE"
