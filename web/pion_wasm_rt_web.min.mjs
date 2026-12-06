@@ -13,8 +13,49 @@ const FREE_CLASSES = (() => {
 })();
 const FREE_CLASS_IDX = new Map(FREE_CLASSES.map((sz, i) => [sz, i]));
 const ALLOC_MAGIC = 0x50494f4e, FREE_MAGIC = 0x46524545;
-const dec = new TextDecoder("utf-8", { fatal: false });
-const enc = new TextEncoder();
+const dec = typeof TextDecoder === "function"
+  ? new TextDecoder("utf-8", { fatal: false })
+  : {
+      decode(bytes) {
+        if (!bytes || bytes.length === 0) return "";
+        let out = "", i = 0;
+        const n = bytes.length;
+        while (i < n) {
+          const b0 = bytes[i++];
+          if (b0 < 0x80) { out += String.fromCharCode(b0); }
+          else if ((b0 & 0xe0) === 0xc0 && i < n) {
+            out += String.fromCharCode(((b0 & 0x1f) << 6) | (bytes[i++] & 0x3f));
+          } else if ((b0 & 0xf0) === 0xe0 && i + 1 < n) {
+            out += String.fromCharCode(((b0 & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f));
+          } else if ((b0 & 0xf8) === 0xf0 && i + 2 < n) {
+            const cp = ((b0 & 0x07) << 18) | ((bytes[i++] & 0x3f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f);
+            if (cp > 0xffff) { const u = cp - 0x10000; out += String.fromCharCode(0xd800 | (u >> 10), 0xdc00 | (u & 0x3ff)); }
+            else out += String.fromCharCode(cp);
+          } else { out += "\ufffd"; }
+        }
+        return out;
+      },
+    };
+const enc = typeof TextEncoder === "function"
+  ? new TextEncoder()
+  : {
+      encode(str) {
+        const s = String(str ?? ""), out = [];
+        for (let i = 0; i < s.length; i++) {
+          let cp = s.charCodeAt(i);
+          if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
+            const lo = s.charCodeAt(i + 1);
+            if (lo >= 0xdc00 && lo <= 0xdfff) { cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00); i++; }
+          }
+          if (cp < 0x80) out.push(cp);
+          else if (cp < 0x800) out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+          else if (cp < 0x10000) out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+          else out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+        }
+        return new Uint8Array(out);
+      },
+    };
+const nowMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
 
 const _f64Buf = new ArrayBuffer(8);
 const _f64Arr = new Float64Array(_f64Buf);
@@ -1081,9 +1122,9 @@ export function createPionRuntime(opts = {}) {
       pion_world_print: (_w, s) => printFn(readStr(s)),
       pion_world_println: (_w, s) => printlnFn(readStr(s)),
       pion_world_eprintln: (_w, s) => eprintlnFn(readStr(s)),
-      pion_world_clock_ms: () => BigInt(Math.floor(performance.now())),
+      pion_world_clock_ms: () => BigInt(Math.floor(nowMs())),
       pion_world_env_get: (_w, _name, okOut) => { const op = pNum(okOut); if (op) { sync(); dv.setInt32(op, 0, true); } return mkStr(""); },
-      pion_clock_monotonic_us: () => BigInt(Math.round(performance.now() * 1000)),
+      pion_clock_monotonic_us: () => BigInt(Math.round(nowMs() * 1000)),
       pion_fs_mmap_ro: (_p, okOut) => { const op = pNum(okOut); if (op) { sync(); dv.setInt32(op, 0, true); } return mkStr("fs_mmap_ro unavailable in web runtime"); },
       pion_fs_write_atomic_bytes: () => 0,
       pion_ptr_alloc: (b) => pBig(rawZero(Number(b))),

@@ -426,10 +426,11 @@ pub fn DawState::slot_peak(self : DawState, slot : Int) -> Double {
 pub fn DawState::sync_project_to_engine(self : DawState) -> Unit {
   let json = mujica_midi::encode_project_json(self.project_val)
   let _ = self.worker.send(mujica_synth::Cmd::EngineLoadProjectJson(json))
-  // Keep Web SoundFont2 / GM channel programs, volumes, and stereo pan synchronized per track
+  // Reset channel controllers (CC 121) then synchronize track programs and mixer volumes
   let mut i = 0
   while i < self.project_val.tracks.length() {
     let tr = self.project_val.tracks[i]
+    let _ = self.worker.send(mujica_synth::Cmd::ControlChange(tr.channel, 121, 0))
     let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(tr.channel, tr.bank, tr.program))
     let vol_pct = mujica_midi::clamp_int((tr.volume * 100.0).round().to_int(), 0, 150)
     let _ = self.worker.send(mujica_synth::Cmd::TrackVolume(tr.channel, vol_pct))

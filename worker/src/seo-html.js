@@ -388,7 +388,12 @@ const unlockAudio = () => {
   if (!midiInitStarted) { midiInitStarted = true; midi.init(); }
 };
 window.addEventListener("pointerdown", unlockAudio, { passive: true });
+window.addEventListener("touchstart", unlockAudio, { passive: true });
+window.addEventListener("touchend", unlockAudio, { passive: true });
+window.addEventListener("click", unlockAudio, { passive: true });
 window.addEventListener("keydown", unlockAudio, { passive: true });
+window.addEventListener("pageshow", () => { if (synth.ctx) synth.ensure(); }, { passive: true });
+D.addEventListener("visibilitychange", () => { if (!D.hidden && synth.ctx) synth.ensure(); }, { passive: true });
 
 (async () => {
   try {
