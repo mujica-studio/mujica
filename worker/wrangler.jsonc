@@ -4,8 +4,8 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "routes": [
-    { "pattern": "mujica.studio", "custom_domain": true },
-    { "pattern": "www.mujica.studio", "custom_domain": true }
+    { "pattern": "mujica.studio/*", "zone_name": "mujica.studio" },
+    { "pattern": "www.mujica.studio/*", "zone_name": "mujica.studio" }
   ],
   "assets": {
     "directory": "../web",
