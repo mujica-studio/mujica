@@ -1,6 +1,6 @@
 // Mujica Studio Share & Publish UI + Cloud API + Offline #share= Compression + Standalone SEO HTML Export.
 
-const DEFAULT_API_ORIGIN = "https://mujica.divcat.net";
+const DEFAULT_API_ORIGIN = "https://mujica.studio";
 const STORAGE_KEY = "mujica.published.v1";
 
 function escHtml(s) {
@@ -43,7 +43,8 @@ function saveRecord(slug, editToken, meta) {
 function getApiOrigin(customOrigin) {
   if (customOrigin) return customOrigin.replace(/\/$/, "");
   if (
-    location.hostname === "mujica.divcat.net" ||
+    location.hostname === "mujica.studio" ||
+    location.hostname === "www.mujica.studio" ||
     location.hostname === "localhost" ||
     location.hostname === "127.0.0.1" ||
     location.hostname.endsWith(".workers.dev")

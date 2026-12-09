@@ -24,7 +24,7 @@ function makeMockKv() {
 
 function makeEnv(kv = makeMockKv()) {
   return {
-    PUBLIC_ORIGIN: "https://mujica.divcat.net",
+    PUBLIC_ORIGIN: "https://mujica.studio",
     PIECES_KV: kv,
     ASSETS: {
       async fetch(req) {
@@ -41,7 +41,7 @@ function makeEnv(kv = makeMockKv()) {
 }
 
 test("renderOgPng produces valid 1200x630 RGB PNG", async () => {
-  const png = await renderOgPng(BUILTIN_PIECES[0], "https://mujica.divcat.net");
+  const png = await renderOgPng(BUILTIN_PIECES[0], "https://mujica.studio");
   assert.ok(png instanceof Uint8Array);
   assert.ok(png.byteLength > 5000, `PNG too small: ${png.byteLength}`);
   assert.deepEqual(Array.from(png.slice(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
@@ -61,7 +61,7 @@ test("renderOgSvg escapes XML/XSS payloads", () => {
       theme: "concert",
       stats: { bpm: 96, timeSig: "3/4", noteCount: 42, previewNotes: [] },
     },
-    "https://mujica.divcat.net"
+    "https://mujica.studio"
   );
   assert.ok(!svg.includes("<script>"));
   assert.ok(svg.includes("&lt;script&gt;"));
@@ -85,7 +85,7 @@ test("Full publish -> SEO SSR -> OG PNG -> Gallery -> Sitemap -> oEmbed -> Delet
   };
 
   const pubResp = await worker.fetch(
-    new Request("https://mujica.divcat.net/api/publish", {
+    new Request("https://mujica.studio/api/publish", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "https://mujica-studio.github.io" },
       body: JSON.stringify({
@@ -107,31 +107,31 @@ test("Full publish -> SEO SSR -> OG PNG -> Gallery -> Sitemap -> oEmbed -> Delet
   assert.ok(pubData.slug.startsWith("starlight-sonata"));
   assert.ok(pubData.editToken.startsWith("mj_"));
 
-  const pageResp = await worker.fetch(new Request(`https://mujica.divcat.net/p/${pubData.slug}`), env);
+  const pageResp = await worker.fetch(new Request(`https://mujica.studio/p/${pubData.slug}`), env);
   assert.equal(pageResp.status, 200);
   const html = await pageResp.text();
-  assert.ok(html.includes(`property="og:image" content="https://mujica.divcat.net/og/${pubData.slug}.png"`));
+  assert.ok(html.includes(`property="og:image" content="https://mujica.studio/og/${pubData.slug}.png"`));
   assert.ok(html.includes(`"@type":"MusicComposition"`));
   assert.ok(html.includes(`"@type":"MusicRecording"`));
   assert.ok(html.includes(`"@type":"BreadcrumbList"`));
   assert.ok(!html.includes("<img onerror=1>"));
-  assert.ok(html.includes(`rel="canonical" href="https://mujica.divcat.net/p/${pubData.slug}"`));
+  assert.ok(html.includes(`rel="canonical" href="https://mujica.studio/p/${pubData.slug}"`));
 
-  const embedResp = await worker.fetch(new Request(`https://mujica.divcat.net/p/${pubData.slug}?embed=1`), env);
+  const embedResp = await worker.fetch(new Request(`https://mujica.studio/p/${pubData.slug}?embed=1`), env);
   assert.ok((await embedResp.text()).includes(`name="robots" content="noindex, nofollow"`));
 
-  const pngResp = await worker.fetch(new Request(`https://mujica.divcat.net/og/${pubData.slug}.png`), env);
+  const pngResp = await worker.fetch(new Request(`https://mujica.studio/og/${pubData.slug}.png`), env);
   assert.equal(pngResp.status, 200);
   assert.equal(pngResp.headers.get("Content-Type"), "image/png");
   assert.ok((await pngResp.arrayBuffer()).byteLength > 5000);
 
-  const smResp = await worker.fetch(new Request("https://mujica.divcat.net/sitemap.xml"), env);
+  const smResp = await worker.fetch(new Request("https://mujica.studio/sitemap.xml"), env);
   const smXml = await smResp.text();
   assert.ok(smXml.includes(`/p/${pubData.slug}</loc>`));
   assert.ok(smXml.includes(`/og/${pubData.slug}.png</image:loc>`));
 
   const oeResp = await worker.fetch(
-    new Request(`https://mujica.divcat.net/oembed?url=${encodeURIComponent(pubData.url)}`),
+    new Request(`https://mujica.studio/oembed?url=${encodeURIComponent(pubData.url)}`),
     env
   );
   assert.equal(oeResp.status, 200);
@@ -140,7 +140,7 @@ test("Full publish -> SEO SSR -> OG PNG -> Gallery -> Sitemap -> oEmbed -> Delet
   assert.ok(oe.html.includes(`?embed=1`));
 
   const unlResp = await worker.fetch(
-    new Request("https://mujica.divcat.net/api/publish", {
+    new Request("https://mujica.studio/api/publish", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -152,13 +152,13 @@ test("Full publish -> SEO SSR -> OG PNG -> Gallery -> Sitemap -> oEmbed -> Delet
     env
   );
   const unlData = await unlResp.json();
-  const unlPage = await (await worker.fetch(new Request(`https://mujica.divcat.net/p/${unlData.slug}`), env)).text();
+  const unlPage = await (await worker.fetch(new Request(`https://mujica.studio/p/${unlData.slug}`), env)).text();
   assert.ok(unlPage.includes(`name="robots" content="noindex, nofollow"`));
-  const sm2 = await (await worker.fetch(new Request("https://mujica.divcat.net/sitemap.xml"), env)).text();
+  const sm2 = await (await worker.fetch(new Request("https://mujica.studio/sitemap.xml"), env)).text();
   assert.ok(!sm2.includes(unlData.slug));
 
   const badDel = await worker.fetch(
-    new Request(`https://mujica.divcat.net/api/pieces/${pubData.slug}`, {
+    new Request(`https://mujica.studio/api/pieces/${pubData.slug}`, {
       method: "DELETE",
       headers: { Authorization: "Bearer wrong" },
     }),
@@ -167,13 +167,25 @@ test("Full publish -> SEO SSR -> OG PNG -> Gallery -> Sitemap -> oEmbed -> Delet
   assert.equal(badDel.status, 403);
 
   const okDel = await worker.fetch(
-    new Request(`https://mujica.divcat.net/api/pieces/${pubData.slug}`, {
+    new Request(`https://mujica.studio/api/pieces/${pubData.slug}`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${pubData.editToken}` },
     }),
     env
   );
   assert.equal(okDel.status, 200);
-  const afterDel = await worker.fetch(new Request(`https://mujica.divcat.net/p/${pubData.slug}`), env);
+  const afterDel = await worker.fetch(new Request(`https://mujica.studio/p/${pubData.slug}`), env);
   assert.equal(afterDel.status, 404);
 });
+
+test("Redirects www.mujica.studio and legacy mujica.divcat.net to https://mujica.studio", async () => {
+  const env = makeEnv();
+  const wwwResp = await worker.fetch(new Request("https://www.mujica.studio/gallery?tag=piano"), env);
+  assert.equal(wwwResp.status, 301);
+  assert.equal(wwwResp.headers.get("Location"), "https://mujica.studio/gallery?tag=piano");
+
+  const legacyResp = await worker.fetch(new Request("https://mujica.divcat.net/p/demo"), env);
+  assert.equal(legacyResp.status, 301);
+  assert.equal(legacyResp.headers.get("Location"), "https://mujica.studio/p/demo");
+});
+

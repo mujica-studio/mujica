@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://mujica-studio.github.io/mujica/sitemap.xml
+Sitemap: https://mujica.studio/sitemap.xml

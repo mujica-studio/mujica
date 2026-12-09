@@ -182,7 +182,7 @@ export function renderOgSvg(piece, origin) {
     pal.name,
   ].filter(Boolean);
   const metaLine = metaParts.join("  ·  ");
-  const cleanHost = String(origin || "https://mujica.divcat.net").replace(/^https?:\/\//, "");
+  const cleanHost = String(origin || "https://mujica.studio").replace(/^https?:\/\//, "");
   const urlDisplay = `${cleanHost}/p/${piece.slug || ""}`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>

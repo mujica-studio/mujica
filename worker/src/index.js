@@ -21,14 +21,15 @@ function allowedCorsOrigin(req) {
   const o = req.headers.get("Origin") || "";
   if (!o) return "*";
   if (
-    o === "https://mujica.divcat.net" ||
+    o === "https://mujica.studio" ||
+    o === "https://www.mujica.studio" ||
     o === "https://mujica-studio.github.io" ||
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) ||
     /^https:\/\/[a-z0-9-]+\.workers\.dev$/.test(o)
   ) {
     return o;
   }
-  return "https://mujica.divcat.net";
+  return "https://mujica.studio";
 }
 
 function corsHeaders(req) {
@@ -222,6 +223,13 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const origin = getOrigin(request, env);
+
+    if (
+      (url.hostname === "www.mujica.studio" || url.hostname === "mujica.divcat.net") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return Response.redirect(`${origin}${path}${url.search}`, 301);
+    }
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });

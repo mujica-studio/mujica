@@ -1,5 +1,5 @@
 // Edge-SSR SEO HTML, JSON-LD Structured Data, Gallery, Sitemap, Robots, and oEmbed templates
-// for Mujica Studio (https://mujica.divcat.net).
+// for Mujica Studio (https://mujica.studio).
 
 import { escapeXml, getThemePalette } from "./og-svg.js";
 

@@ -356,7 +356,7 @@ export async function renderOgPng(piece, origin) {
 
   // 6. Footer Bar
   fillRect(rgb, 0, 576, W, 54, 6, 8, 14, 0.92);
-  const cleanHost = String(origin || "https://mujica.divcat.net").replace(/^https?:\/\//, "").toUpperCase();
+  const cleanHost = String(origin || "https://mujica.studio").replace(/^https?:\/\//, "").toUpperCase();
   const slugPath = sanitizeAsciiLabel(`${cleanHost}/P/${piece.slug || ""}`, cleanHost).slice(0, 54);
   drawText(rgb, slugPath, 48, 597, 2, 154, 165, 184, 0.95, 1);
   drawTextRight(rgb, "PLAY LIVE IN WEBGL2 ▶", 1152, 597, 2, ar, ag, ab, 1, 1);

@@ -10,7 +10,7 @@
 
 A high-density **Pion** + **[Invar](https://github.com/AFK-surf/invar)** Slate Dark Digital Audio Workstation (DAW) shell paired with the out-of-process **Rust** audio, SoundFont2, hardware MIDI, and VST3/VST2 plugin engine (**[`mujica-studio/engine`](https://github.com/mujica-studio/engine)**) — plus a zero-install WebGL2 + WebAssembly browser preview backed by 16-channel GM / SoundFont2 (`A320U.sf2`) / WebMIDI.
 
-**[Launch Live Web DAW (GitHub Pages)](https://mujica-studio.github.io/mujica/)**
+**[Launch Live Web DAW (mujica.studio)](https://mujica.studio/)** · **[Published Gallery](https://mujica.studio/gallery)**
 
 ![Mujica Studio — Tracks + Docked Piano Roll](shots/01-daw-tracks-roll.png)
 
