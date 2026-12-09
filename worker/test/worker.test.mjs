@@ -187,5 +187,10 @@ test("Redirects www.mujica.studio and legacy mujica.divcat.net to https://mujica
   const legacyResp = await worker.fetch(new Request("https://mujica.divcat.net/p/demo"), env);
   assert.equal(legacyResp.status, 301);
   assert.equal(legacyResp.headers.get("Location"), "https://mujica.studio/p/demo");
+
+  const headHome = await worker.fetch(new Request("https://mujica.studio/", { method: "HEAD" }), env);
+  assert.equal(headHome.status, 200);
+  const headGallery = await worker.fetch(new Request("https://mujica.studio/gallery", { method: "HEAD" }), env);
+  assert.equal(headGallery.status, 200);
 });
 

@@ -223,10 +223,11 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const origin = getOrigin(request, env);
+    const isRead = request.method === "GET" || request.method === "HEAD";
 
     if (
       (url.hostname === "www.mujica.studio" || url.hostname === "mujica.divcat.net") &&
-      (request.method === "GET" || request.method === "HEAD")
+      isRead
     ) {
       return Response.redirect(`${origin}${path}${url.search}`, 301);
     }
@@ -236,8 +237,8 @@ export default {
     }
 
     // 1. SEO: robots.txt & dynamic sitemap.xml
-    if (path === "/robots.txt" && request.method === "GET") {
-      return new Response(renderRobotsTxt(origin), {
+    if (path === "/robots.txt" && isRead) {
+      return new Response(request.method === "HEAD" ? null : renderRobotsTxt(origin), {
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
           "Cache-Control": "public, max-age=3600",
@@ -245,9 +246,9 @@ export default {
       });
     }
 
-    if (path === "/sitemap.xml" && request.method === "GET") {
+    if (path === "/sitemap.xml" && isRead) {
       const pieces = await getPublicPieces(env);
-      return new Response(renderSitemapXml(pieces, origin), {
+      return new Response(request.method === "HEAD" ? null : renderSitemapXml(pieces, origin), {
         headers: {
           "Content-Type": "application/xml; charset=utf-8",
           "Cache-Control": "public, max-age=300, stale-while-revalidate=600",
@@ -450,11 +451,11 @@ export default {
     }
 
     // 5. Public Gallery Page (/gallery)
-    if ((path === "/gallery" || path === "/gallery/") && request.method === "GET") {
+    if ((path === "/gallery" || path === "/gallery/") && isRead) {
       const pieces = await getPublicPieces(env);
       const q = url.searchParams.get("q") || "";
       const tag = url.searchParams.get("tag") || "";
-      return new Response(renderGalleryHtml(pieces, origin, q, tag), {
+      return new Response(request.method === "HEAD" ? null : renderGalleryHtml(pieces, origin, q, tag), {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
@@ -465,17 +466,19 @@ export default {
 
     // 6. Published Piece SEO Landing + Interactive Perform Stage (/p/:slug)
     const pieceMatch = path.match(/^\/p\/([a-z0-9-]+)\/?$/i);
-    if (pieceMatch && request.method === "GET") {
+    if (pieceMatch && isRead) {
       const piece = await getPieceBySlug(env, pieceMatch[1]);
       if (!piece) {
         return new Response(
-          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Piece Not Found — Mujica Studio</title><meta name="robots" content="noindex"></head><body style="background:#0b0e14;color:#e8ecf4;font-family:system-ui,sans-serif;padding:48px;text-align:center"><h1>Performance Not Found</h1><p>This shared performance may have been removed.</p><p><a href="/gallery" style="color:#4cc2ff">Browse Gallery</a> · <a href="/" style="color:#4cc2ff">Open Mujica Studio</a></p></body></html>`,
+          request.method === "HEAD"
+            ? null
+            : `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Piece Not Found — Mujica Studio</title><meta name="robots" content="noindex"></head><body style="background:#0b0e14;color:#e8ecf4;font-family:system-ui,sans-serif;padding:48px;text-align:center"><h1>Performance Not Found</h1><p>This shared performance may have been removed.</p><p><a href="/gallery" style="color:#4cc2ff">Browse Gallery</a> · <a href="/" style="color:#4cc2ff">Open Mujica Studio</a></p></body></html>`,
           { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } }
         );
       }
       const related = await getPublicPieces(env);
       const isEmbed = url.searchParams.get("embed") === "1";
-      return new Response(renderPieceHtml(piece, origin, related, isEmbed), {
+      return new Response(request.method === "HEAD" ? null : renderPieceHtml(piece, origin, related, isEmbed), {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
@@ -485,13 +488,13 @@ export default {
     }
 
     // 7. Home page (/) — Enhance web/index.html with canonical, JSON-LD & internal gallery links
-    if ((path === "/" || path === "/index.html") && request.method === "GET") {
+    if ((path === "/" || path === "/index.html") && isRead) {
       if (env.ASSETS) {
-        const assetResp = await env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
+        const assetResp = await env.ASSETS.fetch(new Request(new URL("/index.html", request.url), { method: "GET" }));
         if (assetResp.ok) {
           const baseHtml = await assetResp.text();
           const pieces = await getPublicPieces(env);
-          return new Response(renderHomeHtml(baseHtml, origin, pieces), {
+          return new Response(request.method === "HEAD" ? null : renderHomeHtml(baseHtml, origin, pieces), {
             headers: {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
