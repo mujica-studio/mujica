@@ -43,6 +43,11 @@ PIANO_PACK_PATH="${MUJICA_PIANO_PACK_PATH:-$WEB_DIR/salamander_grand.mpk}"
 if [[ -f "$PIANO_PACK_PATH" ]]; then
   cp "$PIANO_PACK_PATH" "$STAGE/salamander_grand.mpk"
   echo "Included Concert Piano Pack: $PIANO_PACK_PATH"
+elif [[ -n "${MUJICA_PIANO_PACK_PATH:-}" ]]; then
+  echo "Error: MUJICA_PIANO_PACK_PATH not found: $PIANO_PACK_PATH" >&2
+  exit 1
+else
+  echo "Warning: salamander_grand.mpk not found at $PIANO_PACK_PATH; web preview will use A320U.sf2 piano."
 fi
 
 touch "$STAGE/.nojekyll"

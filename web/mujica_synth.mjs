@@ -862,6 +862,8 @@ export class MujicaPianoSynth {
     const promise = (async () => {
       this.pianoPack = { name, zones: 0, state: "downloading", meta: {} };
       let buf = null;
+      let fromCache = false;
+      let respClone = null;
       const cacheStorage = typeof globalThis.caches !== "undefined" ? globalThis.caches : null;
       let cache = null;
       if (cacheStorage && options.cache !== false) {
@@ -870,23 +872,44 @@ export class MujicaPianoSynth {
           const cached = await cache.match(url);
           if (cached && cached.ok) {
             buf = await cached.arrayBuffer();
+            fromCache = true;
           }
         } catch {
           cache = null;
           buf = null;
+          fromCache = false;
         }
       }
-      if (!buf) {
+      const fetchFresh = async () => {
         const resp = await fetch(url);
         if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${url}`);
-        const clone = cache ? resp.clone() : null;
-        buf = await resp.arrayBuffer();
-        if (cache && clone) cache.put(url, clone).catch(() => {});
+        respClone = cache ? resp.clone() : null;
+        return await resp.arrayBuffer();
+      };
+      if (!buf) {
+        buf = await fetchFresh();
       }
       if (gen !== this._pianoLoadGen) {
         return { name, zones: 0, sampleRate: 0, pcmBytes: 0, engine: this.engine, cancelled: true };
       }
-      return await this.loadPianoPack(buf, name, { ...options, _gen: gen });
+      let res;
+      try {
+        res = await this.loadPianoPack(buf, name, { ...options, _gen: gen });
+      } catch (err) {
+        if (!fromCache || gen !== this._pianoLoadGen) throw err;
+        // Evict poisoned/corrupt cache entry and retry once from network
+        if (cache) await cache.delete(url).catch(() => {});
+        fromCache = false;
+        buf = await fetchFresh();
+        if (gen !== this._pianoLoadGen) {
+          return { name, zones: 0, sampleRate: 0, pcmBytes: 0, engine: this.engine, cancelled: true };
+        }
+        res = await this.loadPianoPack(buf, name, { ...options, _gen: gen });
+      }
+      if (cache && respClone && !res.cancelled && gen === this._pianoLoadGen) {
+        cache.put(url, respClone).catch(() => {});
+      }
+      return res;
     })().catch((err) => {
       if (gen === this._pianoLoadGen) {
         this._pianoLoadPromise = null;

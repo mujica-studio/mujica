@@ -110,8 +110,10 @@ window.loadSoundFontFile = async (file) => {
 window.loadPianoPackFile = async (file) => {
   const buf = await file.arrayBuffer();
   const res = await synth.loadPianoPack(buf, file.name);
-  window.__mujicaPianoReady = res;
-  showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
+  if (!res.cancelled) {
+    window.__mujicaPianoReady = res;
+    showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
+  }
   return res;
 };
 window.clearPianoPack = () => {
@@ -138,8 +140,10 @@ window.clearPianoPack = () => {
     const res = await synth.loadPianoPackFromUrl("./salamander_grand.mpk", {
       name: "Salamander Grand Piano",
     });
-    window.__mujicaPianoReady = res;
-    showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
+    if (!res.cancelled) {
+      window.__mujicaPianoReady = res;
+      showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
+    }
   } catch (err) {
     console.warn("Background Salamander piano pack unavailable, keeping A320U.sf2:", err);
   }

@@ -406,9 +406,12 @@ D.addEventListener("visibilitychange", () => { if (!D.hidden && synth.ctx) synth
     console.warn("A320U.sf2 fallback:", err);
   }
   try {
-    window.__mujicaPianoReady = await synth.loadPianoPackFromUrl("/salamander_grand.mpk", {
+    const res = await synth.loadPianoPackFromUrl("/salamander_grand.mpk", {
       name: "Salamander Grand Piano",
     });
+    if (!res.cancelled) {
+      window.__mujicaPianoReady = res;
+    }
   } catch (err) {
     console.warn("Salamander piano pack fallback:", err);
   }

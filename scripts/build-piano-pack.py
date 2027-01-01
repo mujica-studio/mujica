@@ -92,8 +92,10 @@ def fetch_and_encode(task):
             try:
                 with urllib.request.urlopen(req, timeout=30) as resp:
                     data = resp.read()
-                with open(flac_path, "wb") as f:
+                flac_tmp = f"{flac_path}.tmp"
+                with open(flac_tmp, "wb") as f:
                     f.write(data)
+                os.replace(flac_tmp, flac_path)
                 break
             except Exception as e:
                 if attempt == 2:
@@ -105,6 +107,7 @@ def fetch_and_encode(task):
         fade_st = max(0.2, dur - fade_dur)
         # Trim to natural decay duration, smooth cosine-like fade-out, resample to 32kHz stereo MP3
         af = f"atrim=0:{dur:.2f},afade=t=out:st={fade_st:.2f}:d={fade_dur:.2f}:curve=qsin"
+        mp3_tmp = f"{mp3_path}.tmp.mp3"
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", flac_path,
@@ -114,9 +117,10 @@ def fetch_and_encode(task):
             "-c:a", "libmp3lame",
             "-b:a", MP3_BITRATE,
             "-write_xing", "0",
-            mp3_path,
+            mp3_tmp,
         ]
         subprocess.run(cmd, check=True)
+        os.replace(mp3_tmp, mp3_path)
 
     with open(mp3_path, "rb") as f:
         payload = f.read()
