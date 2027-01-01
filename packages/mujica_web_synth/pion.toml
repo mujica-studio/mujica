@@ -1,10 +1,10 @@
 [package]
 name = "mujica_web_synth"
-version = "0.12.0"
+version = "0.13.0"
 license = "MIT"
 
 [dependencies]
-mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.12.0" }
+mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.13.0" }
 
 [native]
 allow_deps = ["hostapi", "halt", "mbt_compat"]
