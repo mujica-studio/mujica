@@ -50,15 +50,15 @@ else
   echo "Warning: salamander_grand.mpk not found at $PIANO_PACK_PATH."
 fi
 
-STEINWAY_PACK_PATH="${MUJICA_STEINWAY_PACK_PATH:-$WEB_DIR/splendid_steinway.mpk}"
-if [[ -f "$STEINWAY_PACK_PATH" ]]; then
-  cp "$STEINWAY_PACK_PATH" "$STAGE/splendid_steinway.mpk"
-  echo "Included Steinway Grand Piano Pack: $STEINWAY_PACK_PATH"
-elif [[ -n "${MUJICA_STEINWAY_PACK_PATH:-}" ]]; then
-  echo "Error: MUJICA_STEINWAY_PACK_PATH not found: $STEINWAY_PACK_PATH" >&2
+PIANO162_PACK_PATH="${MUJICA_PIANO162_PACK_PATH:-$WEB_DIR/piano_in_162.mpk}"
+if [[ -f "$PIANO162_PACK_PATH" ]]; then
+  cp "$PIANO162_PACK_PATH" "$STAGE/piano_in_162.mpk"
+  echo "Included Steinway Model B (Piano in 162) Pack: $PIANO162_PACK_PATH"
+elif [[ -n "${MUJICA_PIANO162_PACK_PATH:-}" ]]; then
+  echo "Error: MUJICA_PIANO162_PACK_PATH not found: $PIANO162_PACK_PATH" >&2
   exit 1
 else
-  echo "Warning: splendid_steinway.mpk not found at $STEINWAY_PACK_PATH; web preview will use fallback piano."
+  echo "Warning: piano_in_162.mpk not found at $PIANO162_PACK_PATH; web preview will use fallback piano."
 fi
 
 touch "$STAGE/.nojekyll"

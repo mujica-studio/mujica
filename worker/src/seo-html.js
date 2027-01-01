@@ -406,14 +406,24 @@ D.addEventListener("visibilitychange", () => { if (!D.hidden && synth.ctx) synth
     console.warn("A320U.sf2 fallback:", err);
   }
   try {
-    const res = await synth.loadPianoPackFromUrl("/salamander_grand.mpk", {
-      name: "Salamander Grand Piano",
+    const res = await synth.loadPianoPackFromUrl("/piano_in_162.mpk", {
+      name: "Steinway Model B (Piano in 162)",
     });
     if (!res.cancelled) {
       window.__mujicaPianoReady = res;
     }
   } catch (err) {
-    console.warn("Salamander piano pack fallback:", err);
+    console.warn("Piano in 162 pack unavailable, trying Salamander fallback:", err);
+    try {
+      const res = await synth.loadPianoPackFromUrl("/salamander_grand.mpk", {
+        name: "Salamander Grand Piano",
+      });
+      if (!res.cancelled) {
+        window.__mujicaPianoReady = res;
+      }
+    } catch (fallbackErr) {
+      console.warn("Salamander piano pack fallback:", fallbackErr);
+    }
   }
 })();
 
