@@ -28,7 +28,7 @@ fi
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-for f in index.html host.js inter.woff2 mujica_synth.mjs mujica_synth_worklet.mjs mujica_synth.wasm publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
+for f in index.html host.js inter.woff2 mujica_synth.mjs mujica_synth_worklet.mjs mujica_synth.wasm publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs pion_synth_rt.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
   cp "$WEB_DIR/$f" "$STAGE/$f"
 done
 
@@ -37,6 +37,12 @@ if [[ -n "$SF2_PATH" && -f "$SF2_PATH" ]]; then
   echo "Included SoundFont2: $SF2_PATH"
 else
   echo "Warning: A320U.sf2 not found locally; web preview will fall back to built-in GM synth."
+fi
+
+PIANO_PACK_PATH="${MUJICA_PIANO_PACK_PATH:-$WEB_DIR/salamander_grand.mpk}"
+if [[ -f "$PIANO_PACK_PATH" ]]; then
+  cp "$PIANO_PACK_PATH" "$STAGE/salamander_grand.mpk"
+  echo "Included Concert Piano Pack: $PIANO_PACK_PATH"
 fi
 
 touch "$STAGE/.nojekyll"

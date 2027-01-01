@@ -2,6 +2,7 @@
 out/
 web/mujica_web.wasm
 web/*.sf2
+web/*.mpk
 worker/.wrangler/
 *.o
 *.a

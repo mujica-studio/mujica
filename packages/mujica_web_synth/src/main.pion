@@ -33,10 +33,33 @@ extern "C" fn synth_load_sf2_cb(ptr : Ptr, len : Int) -> Int = "synth_load_sf2" 
   if len <= 0 {
     return 0
   }
-  let data = bytes_from_ptr(ptr, len)
-  ptr_free(ptr)
+  let data = unsafe { bytes_from_ptr(ptr, len) }
+  unsafe { ptr_free(ptr) }
   let s = ensure_synth()
   s.load_sf2(data)
+}
+
+/// Load a dedicated multi-velocity stereo piano bank (MUJP binary) previously written into
+/// Wasm linear memory via `pion_ptr_alloc`. Frees `ptr` after copying into Pion `Bytes`.
+/// Returns the number of parsed stereo zones (>= 1 on success, 0 on error).
+extern "C" fn synth_load_piano_cb(ptr : Ptr, len : Int) -> Int = "synth_load_piano" {
+  if len <= 0 {
+    return 0
+  }
+  let data = unsafe { bytes_from_ptr(ptr, len) }
+  unsafe { ptr_free(ptr) }
+  let s = ensure_synth()
+  s.load_piano_bank(data)
+}
+
+extern "C" fn synth_clear_piano_cb() -> Unit = "synth_clear_piano" {
+  let s = ensure_synth()
+  s.clear_piano_bank()
+}
+
+extern "C" fn synth_piano_zones_cb() -> Int = "synth_piano_zones" {
+  let s = ensure_synth()
+  s.piano_zone_count()
 }
 
 extern "C" fn synth_note_on_cb(ch : Int, pitch : Int, vel : Int) -> Unit = "synth_note_on" {
@@ -93,13 +116,13 @@ extern "C" fn synth_render_cb(frames : Int) -> Int = "synth_render" {
 /// Pointer to `Float64` left output buffer in Wasm linear memory (valid after `synth_init`).
 extern "C" fn synth_out_left_ptr_cb() -> Ptr = "synth_out_left_ptr" {
   let s = ensure_synth()
-  array_data_ptr(s.out_l)
+  unsafe { array_data_ptr(s.out_l) }
 }
 
 /// Pointer to `Float64` right output buffer in Wasm linear memory (valid after `synth_init`).
 extern "C" fn synth_out_right_ptr_cb() -> Ptr = "synth_out_right_ptr" {
   let s = ensure_synth()
-  array_data_ptr(s.out_r)
+  unsafe { array_data_ptr(s.out_r) }
 }
 
 extern "C" fn synth_sf2_presets_cb() -> Int = "synth_sf2_presets" {

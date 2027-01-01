@@ -226,6 +226,7 @@ export function renderPieceHtml(piece, origin, relatedPieces = [], isEmbed = fal
 <link rel="preload" href="/mujica_synth.wasm" as="fetch" crossorigin>
 <link rel="preload" href="/inter.woff2" as="fetch" crossorigin>
 <link rel="modulepreload" href="/pion_wasm_rt_web.min.mjs">
+<link rel="modulepreload" href="/pion_synth_rt.mjs">
 <link rel="modulepreload" href="/mujica_synth.mjs">
 <link rel="modulepreload" href="/publish.mjs">
 <style>
@@ -403,6 +404,13 @@ D.addEventListener("visibilitychange", () => { if (!D.hidden && synth.ctx) synth
     window.__mujicaSf2Ready = synth.loadSoundFont(buf, "A320U.sf2");
   } catch (err) {
     console.warn("A320U.sf2 fallback:", err);
+  }
+  try {
+    window.__mujicaPianoReady = await synth.loadPianoPackFromUrl("/salamander_grand.mpk", {
+      name: "Salamander Grand Piano",
+    });
+  } catch (err) {
+    console.warn("Salamander piano pack fallback:", err);
   }
 })();
 

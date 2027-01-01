@@ -21,6 +21,7 @@
 <link rel="preload" href="./mujica_synth.wasm" as="fetch" crossorigin>
 <link rel="preload" href="./inter.woff2" as="fetch" crossorigin>
 <link rel="modulepreload" href="./pion_wasm_rt_web.min.mjs">
+<link rel="modulepreload" href="./pion_synth_rt.mjs">
 <link rel="modulepreload" href="./mujica_synth.mjs">
 <link rel="modulepreload" href="./publish.mjs">
 <style>
@@ -99,15 +100,28 @@ window.addEventListener("keydown", unlockAudio, { passive: true });
 window.addEventListener("pageshow", () => { if (synth.ctx) synth.ensure(); }, { passive: true });
 D.addEventListener("visibilitychange", () => { if (!D.hidden && synth.ctx) synth.ensure(); }, { passive: true });
 
-// Drag-and-drop SoundFont2 (.sf2), MIDI (.mid/.midi), and Mujica project (.mujica/.json) loading
+// Drag-and-drop SoundFont2 (.sf2), Piano Pack (.mpk), MIDI (.mid/.midi), and Mujica project (.mujica/.json) loading
 window.loadSoundFontFile = async (file) => {
   const buf = await file.arrayBuffer();
   const res = synth.loadSoundFont(buf, file.name);
   showToast(`Loaded SoundFont2: ${res.name} (${res.presets} presets)`);
   return res;
 };
+window.loadPianoPackFile = async (file) => {
+  const buf = await file.arrayBuffer();
+  const res = await synth.loadPianoPack(buf, file.name);
+  window.__mujicaPianoReady = res;
+  showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
+  return res;
+};
+window.clearPianoPack = () => {
+  synth.clearPianoPack();
+  window.__mujicaPianoReady = null;
+  showToast("Concert Piano overlay disabled (using SoundFont2)");
+};
 
-// Auto-load Signal A320U.sf2 (325 GM presets, real sampled Acoustic Grand Piano) on startup
+// Auto-load Signal A320U.sf2 (325 GM presets) on startup, then lazy-load
+// Salamander Grand Piano V3 multi-velocity stereo pack in the background
 (async () => {
   try {
     showToast("Loading SoundFont2: A320U.sf2 (9.2 MB)…");
@@ -120,6 +134,15 @@ window.loadSoundFontFile = async (file) => {
   } catch (err) {
     console.warn("Auto-load A320U.sf2 failed, falling back to GM synth:", err);
   }
+  try {
+    const res = await synth.loadPianoPackFromUrl("./salamander_grand.mpk", {
+      name: "Salamander Grand Piano",
+    });
+    window.__mujicaPianoReady = res;
+    showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
+  } catch (err) {
+    console.warn("Background Salamander piano pack unavailable, keeping A320U.sf2:", err);
+  }
 })();
 window.addEventListener("dragover", (e) => { e.preventDefault(); });
 window.addEventListener("drop", async (e) => {
@@ -131,6 +154,12 @@ window.addEventListener("drop", async (e) => {
       await window.loadSoundFontFile(file);
     } catch (err) {
       showToast(`SF2 load failed: ${err?.message || err}`);
+    }
+  } else if (/\.mpk$/i.test(file.name)) {
+    try {
+      await window.loadPianoPackFile(file);
+    } catch (err) {
+      showToast(`Piano pack load failed: ${err?.message || err}`);
     }
   } else if (/\.(mid|midi|mujica|json)$/i.test(file.name)) {
     try {
