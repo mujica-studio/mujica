@@ -23,6 +23,7 @@
 <link rel="modulepreload" href="./pion_wasm_rt_web.min.mjs">
 <link rel="modulepreload" href="./pion_synth_rt.mjs">
 <link rel="modulepreload" href="./mujica_synth.mjs">
+<link rel="modulepreload" href="./piano_studio.mjs">
 <link rel="modulepreload" href="./publish.mjs">
 <style>
 :root{--b:#121417;--f:#E4E7EC}
@@ -47,6 +48,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-be
 import { createPionRuntime as R } from "./pion_wasm_rt_web.min.mjs";
 import { attachHostBridge as B } from "./pion_host_bridge.mjs";
 import { MujicaPianoSynth, MujicaMidiBridge, loadStudioSettings } from "./mujica_synth.mjs";
+import { attachPianoStudio } from "./piano_studio.mjs";
 import { attachPublishBridge, hydrateHashShareIfPresent } from "./publish.mjs";
 
 const D = document, W = WebAssembly, q = new URLSearchParams(location.search);
@@ -63,6 +65,7 @@ function showToast(msg) {
 
 const synth = window.__mujicaSynth = new MujicaPianoSynth();
 synth.onStatus = (msg) => showToast(msg);
+window.__mujicaPianoStudio = attachPianoStudio(synth, { showToast });
 const publishBridge = window.__mujicaPublish = attachPublishBridge({ showToast });
 
 const midi = window.__mujicaMidi = new MujicaMidiBridge(
@@ -137,15 +140,15 @@ window.clearPianoPack = () => {
     console.warn("Auto-load A320U.sf2 failed, falling back to GM synth:", err);
   }
   try {
-    const res = await synth.loadPianoPackFromUrl("./splendid_steinway.mpk", {
-      name: "Steinway Grand Piano",
+    const res = await synth.loadPianoPackFromUrl("./piano_in_162.mpk", {
+      name: "Steinway Model B (Piano in 162)",
     });
     if (!res.cancelled) {
       window.__mujicaPianoReady = res;
       showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
     }
   } catch (err) {
-    console.warn("Background Steinway piano pack unavailable, trying Salamander fallback:", err);
+    console.warn("Background Piano in 162 pack unavailable, trying Salamander fallback:", err);
     try {
       const res = await synth.loadPianoPackFromUrl("./salamander_grand.mpk", {
         name: "Salamander Grand Piano",

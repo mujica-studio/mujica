@@ -39,8 +39,8 @@ subdir = ""
 [[package]]
 name = "mujica_synth"
 git = "https://github.com/mujica-studio/synth.git"
-ref = "tag:v0.13.0"
-rev = "4e0c4df7099f2aa685b88ad95088e9a505375462"
+ref = "tag:v0.14.0"
+rev = "3859ba826e07303609a945594e838710831de576"
 subdir = ""
 
 [[package]]

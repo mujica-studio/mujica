@@ -92,6 +92,16 @@ extern "C" fn synth_master_vol_cb(pct : Int) -> Unit = "synth_master_vol" {
   s.set_master_volume(pct)
 }
 
+extern "C" fn synth_piano_param_cb(param_id : Int, value : Int) -> Unit = "synth_piano_param" {
+  let s = ensure_synth()
+  s.set_piano_param(param_id, value)
+}
+
+extern "C" fn synth_get_piano_param_cb(param_id : Int) -> Int = "synth_get_piano_param" {
+  let s = ensure_synth()
+  s.get_piano_param(param_id)
+}
+
 extern "C" fn synth_click_cb(accent : Int) -> Unit = "synth_click" {
   let s = ensure_synth()
   s.play_click(accent != 0)
