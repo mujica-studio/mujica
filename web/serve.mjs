@@ -18,6 +18,7 @@ const mime = {
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".sf2": "application/octet-stream",
+  ".mpk": "application/octet-stream",
 };
 
 function findLocalSoundFont() {
