@@ -137,15 +137,26 @@ window.clearPianoPack = () => {
     console.warn("Auto-load A320U.sf2 failed, falling back to GM synth:", err);
   }
   try {
-    const res = await synth.loadPianoPackFromUrl("./salamander_grand.mpk", {
-      name: "Salamander Grand Piano",
+    const res = await synth.loadPianoPackFromUrl("./splendid_steinway.mpk", {
+      name: "Steinway Grand Piano",
     });
     if (!res.cancelled) {
       window.__mujicaPianoReady = res;
       showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
     }
   } catch (err) {
-    console.warn("Background Salamander piano pack unavailable, keeping A320U.sf2:", err);
+    console.warn("Background Steinway piano pack unavailable, trying Salamander fallback:", err);
+    try {
+      const res = await synth.loadPianoPackFromUrl("./salamander_grand.mpk", {
+        name: "Salamander Grand Piano",
+      });
+      if (!res.cancelled) {
+        window.__mujicaPianoReady = res;
+        showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
+      }
+    } catch (fallbackErr) {
+      console.warn("Background Salamander piano pack unavailable, keeping A320U.sf2:", fallbackErr);
+    }
   }
 })();
 window.addEventListener("dragover", (e) => { e.preventDefault(); });
