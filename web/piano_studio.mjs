@@ -146,15 +146,18 @@ export function attachPianoStudio(synth, { showToast } = {}) {
   auditionBtn.type = "button";
   auditionBtn.textContent = "▶ Preview";
   auditionBtn.title = "Play a Cmaj9 audition arpeggio";
+  let auditionTimers = [];
   auditionBtn.addEventListener("click", () => {
+    for (const id of auditionTimers) clearTimeout(id);
+    auditionTimers = [];
     synth.ensure();
     const notes = [48, 55, 60, 64, 67, 71, 74];
     synth.controlChange(0, 64, 127);
     notes.forEach((n, idx) => {
-      setTimeout(() => synth.noteOn(n, 74 + idx * 4, 0), idx * 95);
-      setTimeout(() => synth.noteOff(n, 0), idx * 95 + 1500);
+      auditionTimers.push(setTimeout(() => synth.noteOn(n, 74 + idx * 4, 0), idx * 95));
+      auditionTimers.push(setTimeout(() => synth.noteOff(n, 0), idx * 95 + 1500));
     });
-    setTimeout(() => synth.controlChange(0, 64, 0), 2300);
+    auditionTimers.push(setTimeout(() => synth.controlChange(0, 64, 0), 2300));
   });
 
   const resetBtn = document.createElement("button");
