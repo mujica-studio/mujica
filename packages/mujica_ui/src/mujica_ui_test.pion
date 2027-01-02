@@ -500,4 +500,48 @@ test "daw_web_mode_hides_vst_and_defaults_to_builtin_piano" {
   t.dispose()
 }
 
+test "daw_track_headers_and_mixer_render_more_than_6_tracks" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let base = default_config()
+  let cfg = StudioConfig::{
+    initial_demo: base.initial_demo,
+    initial_theme: base.initial_theme,
+    initial_main_view: 0,
+    initial_editor_tab: 0,
+    initial_pos_secs: 0.0,
+    initial_inspector_open: false,
+    initial_library_open: false,
+    initial_editor_open: true,
+    initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: false,
+    demo_vst_slot0: "",
+    is_web: true,
+  }
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker, config=cfg)
+    },
+    w=1920.0,
+    h=1200.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // Default demo has 2 tracks; add 8 more so we reach 10 tracks (> previous 6-slot cap)
+  let mut added = 0
+  while added < 8 {
+    t.click(view::Role::Button, label="+")
+    t.frame(ms=16.0)
+    added += 1
+  }
+
+  // Track 7..10 must render in the left Track Headers (previously hidden past slot 5)
+  debug_assert(t.find("Track 7").is_some(), "Track 7 header visible")
+  debug_assert(t.find("Track 10").is_some(), "Track 10 header visible")
+
+  worker.close()
+  t.dispose()
+}
+
 

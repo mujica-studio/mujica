@@ -145,9 +145,8 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
 
       // Track header rows (each exactly 54px tall to match `tracks_row_h`)
       <ui::Col grow={1.0} ref_view={fn(list_p : view::View) {
-        let max_slots = 6
         let mut idx = 0
-        while idx < max_slots {
+        while idx < max_ui_track_slots {
           let slot = idx
           let _ = <ui::Row
             in={list_p}
@@ -569,7 +568,7 @@ pub fn build_bottom_editor(parent : view::View, s : DawState) -> Unit {
     // TAB 0: MIXER (All track vertical channel strips + Stereo Out)
     <ui::Row grow={1.0} pad={6.0} gap={5.0} bg={c_void} shown_by={fn() { s.editor_tab.get() == 0 }} ref_view={fn(row_p : view::View) {
       let mut slot = 0
-      while slot < 6 {
+      while slot < max_ui_track_slots {
         let idx = slot
         let _ = <ui::Box in={row_p} width={106.0} shown_by={fn() { idx < s.project_for_track(idx).tracks.length() }} rigid ref_view={fn(p : view::View) {
           build_channel_strip(p, s, false, idx, width=106.0)

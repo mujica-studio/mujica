@@ -12,6 +12,8 @@ import "mujica_midi"
 import "mujica_stage"
 import "mujica_synth"
 
+pub let max_ui_track_slots : Int = 16
+
 pub struct StudioConfig {
   pub initial_demo : Int
   pub initial_theme : mujica_midi::StageTheme
@@ -230,7 +232,7 @@ pub fn DawState::new(
   }
   let init_track_slot_ver : Array[signals::Signal[Int]] = []
   let mut tsi = 0
-  while tsi < 6 {
+  while tsi < max_ui_track_slots {
     init_track_slot_ver.push(signals::signal(0))
     tsi += 1
   }
