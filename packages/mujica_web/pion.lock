@@ -60,8 +60,8 @@ subdir = "std/json"
 [[package]]
 name = "mujica_midi"
 git = "https://github.com/mujica-studio/midi.git"
-ref = "tag:v0.8.0"
-rev = "72d5f1f2a8b2a7618fd8c34d3aa78a196c8b8816"
+ref = "tag:v0.8.1"
+rev = "7f508ef672693b35887b58a8cad22a15fa917aca"
 subdir = ""
 
 [[package]]

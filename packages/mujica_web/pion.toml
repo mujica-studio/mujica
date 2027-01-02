@@ -5,7 +5,7 @@ license = "MIT"
 
 [dependencies]
 mujica_ui = { path = "../mujica_ui" }
-mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.8.0" }
+mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.8.1" }
 mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.16.0" }
 host_web = { git = "https://github.com/AFK-surf/invar.git", rev = "868ea26df422ced75117c2297c45e91c74ec84c0", subdir = "packages/host_web" }
 ui = { git = "https://github.com/AFK-surf/invar.git", rev = "868ea26df422ced75117c2297c45e91c74ec84c0", subdir = "packages/ui" }
@@ -16,3 +16,4 @@ allow_deps = ["hostapi", "halt", "host_web", "mbt_compat"]
 
 [workspace.overrides]
 "https://github.com/AFK-surf/invar.git" = { rev = "868ea26df422ced75117c2297c45e91c74ec84c0" }
+"https://github.com/mujica-studio/midi.git" = { tag = "v0.8.1" }
