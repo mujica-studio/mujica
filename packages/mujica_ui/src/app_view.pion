@@ -170,7 +170,7 @@ pub fn build_view(
       s.main_view.set(if s.main_view.untracked() == 0 { 1 } else { 0 })
       return true
     }
-    if !primary && ch == 102 && (shift || !s.typing_keys_open.untracked()) { // 'F' or 'Shift+F' -> Stage Mode toggle
+    if !primary && !s.embed_mode.untracked() && ch == 102 && (shift || !s.typing_keys_open.untracked()) { // 'F' or 'Shift+F' -> Stage Mode toggle
       s.set_player_mode(!s.player_mode.untracked())
       return true
     }

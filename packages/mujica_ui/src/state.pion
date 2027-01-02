@@ -984,6 +984,7 @@ pub fn DawState::commit_live_preview(self : DawState, msg : String) -> Unit {
   self.history.commit_preview()
   self.undo_label.set(msg)
   self.status_msg.set(msg)
+  self.mark_dirty()
   self.sync_project_to_engine()
 }
 
@@ -1143,6 +1144,7 @@ pub fn DawState::set_track_volume_01(self : DawState, track_id : Int, vol01 : Do
   if track_id >= 0 && track_id < self.track_slot_ver.length() {
     self.track_slot_ver[track_id].set(self.track_slot_ver[track_id].untracked() + 1)
   }
+  self.mark_dirty()
   let _ = self.worker.send(mujica_synth::Cmd::TrackVolume(track_id, (v * 127.0).round().to_int()))
 }
 

@@ -132,7 +132,7 @@ function extractProjectStats(projectObj) {
 
   const instruments = [];
   for (const tr of tracks) {
-    const name = String(tr?.name || "").trim();
+    const name = String(Array.isArray(tr) ? tr[1] || "" : tr?.name || "").trim();
     if (name && !instruments.includes(name)) instruments.push(name);
   }
   if (!instruments.length) instruments.push("Acoustic Grand Piano");

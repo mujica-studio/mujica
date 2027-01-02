@@ -698,9 +698,7 @@ export class IndexedDbStorageAdapter extends StorageAdapter {
         if (!store.indexNames.contains("updatedAt")) {
           store.createIndex("updatedAt", "updatedAt", { unique: false });
         }
-        if (!store.indexNames.contains("dirty")) {
-          store.createIndex("dirty", "dirty", { unique: false });
-        }
+        // Note: IndexedDB rejects boolean index keys, so dirty sync queries defer indexing until Phase 3 schema v2.
         if (!store.indexNames.contains("syncId")) {
           store.createIndex("syncId", "syncId", { unique: false });
         }

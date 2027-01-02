@@ -280,6 +280,23 @@ test("Phase 1 routes: / Hub SSR, /studio & /studio/:id, unified /gallery, and v2
   assert.equal(detail.piece.stats.previewNotes.length, 3);
   assert.equal(detail.piece.stats.durationSecs, 5);
   assert.equal(detail.piece.stats.timeSig, "3/4");
+  assert.deepEqual(detail.piece.stats.instruments, ["Grand Piano"]);
+
+  // Verify `$` replacement patterns (e.g. $`) in published titles cannot corrupt `/` SSR HTML
+  const dollarPub = await worker.fetch(
+    new Request("https://mujica.studio/api/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Nocturne $` $& $' $$", theme: "ocean", project: v2Project }),
+    }),
+    env
+  );
+  assert.equal(dollarPub.status, 201);
+  const homeAfterDollar = await worker.fetch(new Request("https://mujica.studio/"), env);
+  const homeAfterDollarHtml = await homeAfterDollar.text();
+  assert.equal(homeAfterDollar.status, 200);
+  assert.equal((homeAfterDollarHtml.match(/<!doctype html>/gi) || []).length, 1);
+  assert.ok(homeAfterDollarHtml.includes("Nocturne $` $&amp; $&#39; $$"));
 });
 
 test("ProjectStore CRUD, sync reservation fields, MIDI round-trip, and mini-waterfall SVG", async () => {

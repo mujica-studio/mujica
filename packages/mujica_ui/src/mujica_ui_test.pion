@@ -596,4 +596,27 @@ test "daw_phase1_hub_nav_and_stage_mode_bridge" {
   t.dispose()
 }
 
+test "daw_autosave_dirty_on_live_preview_and_track_volume" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let s = DawState::new(default_config(), worker)
+  debug_assert(!s.autosave_dirty, "starts clean")
+
+  // 1. Piano Roll live preview commit marks dirty & debounces autosave
+  s.begin_live_preview()
+  s.commit_live_preview("Moved note")
+  debug_assert(s.autosave_dirty, "commit_live_preview marks autosave_dirty")
+  debug_assert(s.save_status.untracked() == "Saving...", "commit_live_preview updates save_status")
+  s.step_frame(1.0)
+  debug_assert(!s.autosave_dirty, "autosave flushes after cooldown")
+
+  // 2. Track volume fader change marks dirty & debounces autosave
+  s.set_track_volume_01(0, 0.5)
+  debug_assert(s.autosave_dirty, "set_track_volume_01 marks autosave_dirty")
+  debug_assert(s.save_status.untracked() == "Saving...", "set_track_volume_01 updates save_status")
+  s.step_frame(1.0)
+  debug_assert(!s.autosave_dirty, "track volume autosave flushes after cooldown")
+
+  worker.close()
+}
+
 

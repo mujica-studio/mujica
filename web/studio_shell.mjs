@@ -69,8 +69,10 @@ function injectProjectJsonToPion(projectJson, title, theme) {
     JSON.stringify({ name, type: "application/json", size: bytes.byteLength }),
     bytes
   );
-  if (typeof theme === "number" && theme >= 0 && theme <= 4) {
+  if (typeof theme === "number" && theme >= 0 && theme <= 3) {
     setTimeout(() => sendCmd(`FX:${theme}`), 40);
+  } else if (typeof theme === "string" && theme) {
+    setTimeout(() => sendCmd(`THEME:${theme}`), 40);
   }
   if (title) {
     setTimeout(() => sendCmd(`TITLE:${title}`), 50);
@@ -230,8 +232,15 @@ export function attachStudioShell({ showToast } = {}) {
   playBtn.addEventListener("click", () => {
     sendCmd("TOGGLE_PLAY");
   });
+  const endScrub = () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    scheduleFade();
+  };
   scrubEl.addEventListener("pointerdown", () => { scrubbing = true; });
-  scrubEl.addEventListener("pointerup", () => { scrubbing = false; scheduleFade(); });
+  scrubEl.addEventListener("change", endScrub);
+  window.addEventListener("pointerup", endScrub, { passive: true });
+  window.addEventListener("pointercancel", endScrub, { passive: true });
   scrubEl.addEventListener("input", () => {
     const t = Number(scrubEl.value) || 0;
     curEl.textContent = formatDurationShort(t);
@@ -466,7 +475,9 @@ export function attachStudioShell({ showToast } = {}) {
       const colon = rest.indexOf(":");
       const target = colon >= 0 ? rest.slice(0, colon) : rest;
       const json = colon >= 0 ? rest.slice(colon + 1) : "";
-      const dest = target === "gallery" ? "/gallery" : hubBase;
+      const dest = target === "gallery"
+        ? (hubBase === "/" ? "/gallery" : "https://mujica.studio/gallery")
+        : hubBase;
       Promise.resolve(json ? persistProjectSnapshot(json) : null).finally(() => {
         location.href = dest;
       });

@@ -58,6 +58,7 @@ function sourceLabel(project) {
     case "midi": return "MIDI 导入";
     case "remix": return "Remix";
     case "template": return "模板";
+    case "json":
     case "import": return "JSON 导入";
     default: return "";
   }
@@ -341,8 +342,12 @@ function renderProjectsSection(mountEl, countEl, quickStripEl, projects, store, 
           await refresh();
         }
       } else if (act === "export-json") {
-        downloadProjectJson(proj);
-        showToast("已导出 .mujica.json");
+        try {
+          downloadProjectJson(proj);
+          showToast("已导出 .mujica.json");
+        } catch (err) {
+          showToast(`导出 JSON 失败：${err.message || err}`);
+        }
       } else if (act === "export-mid") {
         try {
           downloadProjectMidi(proj);

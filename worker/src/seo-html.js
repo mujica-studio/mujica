@@ -128,7 +128,7 @@ export function renderHomeHtml(baseIndexHtml, origin, publicPieces) {
   if (html.includes(picksMarker)) {
     html = html.replace(
       picksMarker,
-      `<div id="mj-gallery-picks" data-ssr="1"><div class="mj-grid">${picksHtml}</div></div>`
+      () => `<div id="mj-gallery-picks" data-ssr="1"><div class="mj-grid">${picksHtml}</div></div>`
     );
   } else {
     const featuredLinks = (publicPieces || [])
@@ -143,7 +143,7 @@ export function renderHomeHtml(baseIndexHtml, origin, publicPieces) {
   <h1>Mujica Studio — Online MIDI DAW &amp; 88-Key Cinema Perform Stage</h1>
   <nav aria-label="Published Performances"><a href="${escHtml(cleanOrigin)}/gallery">Explore Gallery</a><ul>${featuredLinks}</ul></nav>
 </section>`;
-    html = html.replace("<body>", `<body>${seoSection}`);
+    html = html.replace("<body>", () => `<body>${seoSection}`);
   }
 
   return html;
