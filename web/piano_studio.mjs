@@ -29,10 +29,20 @@ export const PIANO_SLIDERS = [
   { id: 6, label: "Mechanics", lo: "Clean", hi: "Felt" },
 ];
 
+export const TOUCH_CURVES = [
+  { id: "soft", label: "Soft" },
+  { id: "normal", label: "Normal" },
+  { id: "hard", label: "Hard" },
+];
+
 function clamp(v, lo, hi) {
   const n = Math.round(Number(v));
   if (!Number.isFinite(n)) return lo;
   return n < lo ? lo : n > hi ? hi : n;
+}
+
+function normalizeTouchCurve(c) {
+  return c === "soft" || c === "hard" ? c : "normal";
 }
 
 function loadState() {
@@ -40,6 +50,9 @@ function loadState() {
     model: 0,
     preset: 0,
     values: PIANO_PRESETS[0].values.slice(),
+    touchCurve: "normal",
+    touchSens: 50,
+    outputGain: 100,
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -51,7 +64,10 @@ function loadState() {
     const values = Array.isArray(parsed.values) && parsed.values.length === 6
       ? parsed.values.map((v, i) => clamp(v ?? base[i], 0, 100))
       : base.slice();
-    return { model, preset, values };
+    const touchCurve = normalizeTouchCurve(parsed.touchCurve);
+    const touchSens = clamp(parsed.touchSens ?? 50, 0, 100);
+    const outputGain = clamp(parsed.outputGain ?? 100, 50, 200);
+    return { model, preset, values, touchCurve, touchSens, outputGain };
   } catch {
     return def;
   }
@@ -83,6 +99,7 @@ function injectStyles() {
 .ps-btn{background:#1D222A;border:1px solid #343B47;color:#C8D0DC;border-radius:4px;padding:3px 7px;font:600 10px/1.2 system-ui,sans-serif;cursor:pointer;transition:border-color .12s,color .12s,background .12s}
 .ps-btn:hover{border-color:#58A6FF;color:#FFF;background:#262D38}
 .ps-sec{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#7D8796;margin:8px 0 5px;text-transform:uppercase}
+.ps-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .ps-grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
 .ps-grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 .ps-pill{background:#1A1E25;border:1px solid #2E3440;color:#AEB7C5;border-radius:5px;padding:5px 4px;text-align:center;font:600 10.5px/1.15 system-ui,sans-serif;cursor:pointer;transition:all .12s}
@@ -102,17 +119,25 @@ function injectStyles() {
   document.head.appendChild(style);
 }
 
-export function attachPianoStudio(synth, { showToast } = {}) {
+export function attachPianoStudio(synth, { midi = null, showToast } = {}) {
   if (typeof document === "undefined" || !synth) return null;
   injectStyles();
 
   const state = loadState();
+  const getMidi = () => midi || synth.midiBridge || null;
+  const applyMidiAndGain = () => {
+    const m = getMidi();
+    if (m && typeof m.setTouchCurve === "function") m.setTouchCurve(state.touchCurve);
+    if (m && typeof m.setTouchSensitivity === "function") m.setTouchSensitivity(state.touchSens);
+    if (typeof synth.setOutputGain === "function") synth.setOutputGain(state.outputGain / 100);
+  };
   const applyAllToSynth = () => {
     synth.setProgram(0, 0, state.model);
     synth.setPianoParam(0, state.preset);
     for (let i = 0; i < 6; i++) {
       synth.setPianoParam(i + 1, state.values[i]);
     }
+    applyMidiAndGain();
   };
   applyAllToSynth();
 
@@ -167,7 +192,11 @@ export function attachPianoStudio(synth, { showToast } = {}) {
   resetBtn.addEventListener("click", () => {
     const presetObj = PIANO_PRESETS[state.preset] || PIANO_PRESETS[0];
     state.values = presetObj.values.slice();
+    state.touchCurve = "normal";
+    state.touchSens = 50;
+    state.outputGain = 100;
     synth.setPianoParam(0, state.preset);
+    applyMidiAndGain();
     syncUi();
     saveState(state);
     if (showToast) showToast(`Piano Studio reset to ${presetObj.name}`);
@@ -280,6 +309,72 @@ export function attachPianoStudio(synth, { showToast } = {}) {
   });
   panel.append(sliderWrap);
 
+  // MIDI Keyboard Touch Curve & Output Gain
+  const kbdSec = document.createElement("div");
+  kbdSec.className = "ps-sec";
+  kbdSec.textContent = "MIDI Keyboard & Output";
+  panel.append(kbdSec);
+
+  const curveGrid = document.createElement("div");
+  curveGrid.className = "ps-grid3";
+  const curveBtns = TOUCH_CURVES.map((c) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ps-pill model";
+    btn.textContent = c.label;
+    btn.addEventListener("click", () => {
+      state.touchCurve = c.id;
+      applyMidiAndGain();
+      syncUi();
+      saveState(state);
+      if (showToast) showToast(`MIDI Touch Curve: ${c.label}`);
+    });
+    curveGrid.append(btn);
+    return { id: c.id, btn };
+  });
+  panel.append(curveGrid);
+
+  const kbdSliders = document.createElement("div");
+  kbdSliders.className = "ps-sliders";
+
+  const makeKbdSlider = (label, lo, hi, min, max, format, onChange) => {
+    const row = document.createElement("div");
+    row.className = "ps-row";
+    const top = document.createElement("div");
+    top.className = "ps-row-top";
+    const left = document.createElement("span");
+    left.innerHTML = `<span class="ps-row-lbl">${label}</span><span class="ps-row-hint">${lo} ↔ ${hi}</span>`;
+    const valEl = document.createElement("span");
+    valEl.className = "ps-row-val";
+    top.append(left, valEl);
+    const input = document.createElement("input");
+    input.type = "range";
+    input.className = "ps-range";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = "1";
+    input.addEventListener("input", () => {
+      const v = clamp(input.value, min, max);
+      valEl.textContent = format(v);
+      onChange(v);
+      saveState(state);
+    });
+    row.append(top, input);
+    kbdSliders.append(row);
+    return { input, valEl, format };
+  };
+
+  const touchCtrl = makeKbdSlider("Touch", "Heavy", "Light", 0, 100, (v) => String(v), (v) => {
+    state.touchSens = v;
+    applyMidiAndGain();
+  });
+  const gainCtrl = makeKbdSlider("Output", "-6 dB", "+6 dB", 50, 200, (v) => `${v}%`, (v) => {
+    synth.ensure();
+    state.outputGain = v;
+    applyMidiAndGain();
+  });
+  panel.append(kbdSliders);
+
   function syncUi() {
     modelBtns.forEach((b, i) => b.classList.toggle("on", i === state.model));
     presetBtns.forEach((b, i) => b.classList.toggle("on", i === state.preset));
@@ -287,6 +382,11 @@ export function attachPianoStudio(synth, { showToast } = {}) {
       c.input.value = String(state.values[i]);
       c.valEl.textContent = String(state.values[i]);
     });
+    curveBtns.forEach((c) => c.btn.classList.toggle("on", c.id === state.touchCurve));
+    touchCtrl.input.value = String(state.touchSens);
+    touchCtrl.valEl.textContent = touchCtrl.format(state.touchSens);
+    gainCtrl.input.value = String(state.outputGain);
+    gainCtrl.valEl.textContent = gainCtrl.format(state.outputGain);
     updateFab();
   }
   syncUi();

@@ -4,7 +4,7 @@ version = "0.14.0"
 license = "MIT"
 
 [dependencies]
-mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.15.0" }
+mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.16.0" }
 
 [native]
 allow_deps = ["hostapi", "halt", "mbt_compat"]
