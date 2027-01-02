@@ -684,4 +684,16 @@ test "daw_perform_canvas_click_does_not_seek_and_timeline_scrubs" {
   t.dispose()
 }
 
+test "daw_external_soundfont_load_bumps_track_slot_signal" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let s = DawState::new(default_config(), worker)
+  let tid = s.selected_track_id.untracked()
+  let before = s.track_slot_ver[tid].untracked()
+  s.load_soundfont_on_selected("A320U (General MIDI)", "A320U.sf2")
+  debug_assert(s.track_slot_ver[tid].untracked() > before, "External soundfont load must bump track_slot_ver[tid]")
+  debug_assert(s.track_inst_label(tid) == "A320U (General MIDI)", "Track instrument label must reflect loaded soundfont")
+  debug_assert(!s.track_is_vst(tid), "Soundfont track must not be flagged as VST")
+  worker.close()
+}
+
 

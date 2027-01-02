@@ -1313,6 +1313,7 @@ pub fn DawState::load_soundfont_on_selected(self : DawState, name : String, path
   self.ensure_track_inst_slots(tid + 1)
   self.track_inst_names[tid] = name
   self.track_inst_is_vst[tid] = false
+  self.bump_track_slot(tid)
   self.library_ver.set(self.library_ver.untracked() + 1)
   if path == "" {
     let next = mujica_midi::set_track_program(self.project_val, tid, 0, 0)
