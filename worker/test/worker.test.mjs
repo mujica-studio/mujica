@@ -4,6 +4,14 @@ import worker from "../src/index.js";
 import { BUILTIN_PIECES } from "../src/builtins.js";
 import { renderOgPng } from "../src/og-png.js";
 import { renderOgSvg } from "../src/og-svg.js";
+import {
+  BUILTIN_TEMPLATES,
+  MemoryStorageAdapter,
+  ProjectStore,
+  encodeProjectToMidiBytes,
+  parseMidiToProject,
+  renderMiniWaterfallSvg,
+} from "../../web/projects_store.mjs";
 
 function makeMockKv() {
   const store = new Map();
@@ -30,9 +38,16 @@ function makeEnv(kv = makeMockKv()) {
       async fetch(req) {
         const u = new URL(req.url);
         if (u.pathname === "/index.html") {
-          return new Response("<!doctype html><html><head><title>Mujica</title></head><body><canvas id=c></canvas></body></html>", {
-            headers: { "Content-Type": "text/html" },
-          });
+          return new Response(
+            '<!doctype html><html><head><title>Mujica</title></head><body><div id="mj-gallery-picks"><!--MUJICA_GALLERY_PICKS--></div></body></html>',
+            { headers: { "Content-Type": "text/html" } }
+          );
+        }
+        if (u.pathname === "/studio.html") {
+          return new Response(
+            '<!doctype html><html><head><title>Studio</title></head><body><canvas id="canvas"></canvas></body></html>',
+            { headers: { "Content-Type": "text/html" } }
+          );
         }
         return new Response("asset:" + u.pathname, { status: 200 });
       },
@@ -192,5 +207,159 @@ test("Redirects www.mujica.studio and legacy mujica.divcat.net to https://mujica
   assert.equal(headHome.status, 200);
   const headGallery = await worker.fetch(new Request("https://mujica.studio/gallery", { method: "HEAD" }), env);
   assert.equal(headGallery.status, 200);
+});
+
+test("Phase 1 routes: / Hub SSR, /studio & /studio/:id, unified /gallery, and v2 tuple note stats", async () => {
+  const env = makeEnv();
+
+  // 1. `/` injects SSR Gallery Picks and does not mount WASM canvas
+  const homeResp = await worker.fetch(new Request("https://mujica.studio/"), env);
+  assert.equal(homeResp.status, 200);
+  const homeHtml = await homeResp.text();
+  assert.ok(homeHtml.includes('id="mj-gallery-picks" data-ssr="1"'));
+  assert.ok(homeHtml.includes('data-remix-slug="'));
+  assert.ok(!homeHtml.includes("<canvas"));
+
+  // 2. `/studio` and `/studio/:id` serve studio.html with proper canonical/robots
+  const studioResp = await worker.fetch(new Request("https://mujica.studio/studio"), env);
+  assert.equal(studioResp.status, 200);
+  const studioHtml = await studioResp.text();
+  assert.ok(studioHtml.includes('<canvas id="canvas">'));
+  assert.ok(studioHtml.includes('rel="canonical" href="https://mujica.studio/studio"'));
+
+  const studioIdResp = await worker.fetch(new Request("https://mujica.studio/studio/proj-abc123"), env);
+  assert.equal(studioIdResp.status, 200);
+  const studioIdHtml = await studioIdResp.text();
+  assert.ok(studioIdHtml.includes('name="robots" content="noindex, nofollow"'));
+
+  // 3. `/gallery` shares shell.css + hub.mjs and renders Remix actions
+  const galleryResp = await worker.fetch(new Request("https://mujica.studio/gallery"), env);
+  assert.equal(galleryResp.status, 200);
+  const galleryHtml = await galleryResp.text();
+  assert.ok(galleryHtml.includes('href="/shell.css"'));
+  assert.ok(galleryHtml.includes('src="/hub.mjs"'));
+  assert.ok(galleryHtml.includes("data-remix-slug="));
+
+  // 4. `/api/pieces?limit=2` respects limit
+  const piecesResp = await worker.fetch(new Request("https://mujica.studio/api/pieces?limit=2"), env);
+  assert.equal(piecesResp.status, 200);
+  const piecesData = await piecesResp.json();
+  assert.equal(piecesData.ok, true);
+  assert.equal(piecesData.pieces.length, 2);
+
+  // 5. v2 tuple note format extracts accurate noteCount & previewNotes
+  // Real Mujica v2 tuple layout: [id, pitch, start, dur, vel, ch, track, reg, hand, voice]
+  const v2Project = {
+    version: 2,
+    title: "Tuple Nocturne",
+    bpm: 120,
+    ppq: 480,
+    ts_num: 3,
+    ts_den: 4,
+    split: 60,
+    tracks: [[0, "Grand Piano", 0, 0, 0, 0, 0.85, 0, 0, 0]],
+    notes: [
+      [1, 60, 0, 480, 100, 0, 0, 0, 0, 0],
+      [2, 64, 480, 480, 95, 0, 0, 0, 0, 0],
+      [3, 67, 960, 3840, 110, 0, 0, 0, 0, 0],
+    ],
+  };
+  const v2Pub = await worker.fetch(
+    new Request("https://mujica.studio/api/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Tuple Nocturne", theme: "ember", project: v2Project }),
+    }),
+    env
+  );
+  assert.equal(v2Pub.status, 201);
+  const v2Data = await v2Pub.json();
+  const detailResp = await worker.fetch(new Request(`https://mujica.studio/api/pieces/${v2Data.slug}`), env);
+  const detail = await detailResp.json();
+  assert.equal(detail.piece.stats.noteCount, 3);
+  assert.equal(detail.piece.stats.previewNotes.length, 3);
+  assert.equal(detail.piece.stats.durationSecs, 5);
+  assert.equal(detail.piece.stats.timeSig, "3/4");
+  assert.deepEqual(detail.piece.stats.instruments, ["Grand Piano"]);
+
+  // Verify `$` replacement patterns (e.g. $`) in published titles cannot corrupt `/` SSR HTML
+  const dollarPub = await worker.fetch(
+    new Request("https://mujica.studio/api/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Nocturne $` $& $' $$", theme: "ocean", project: v2Project }),
+    }),
+    env
+  );
+  assert.equal(dollarPub.status, 201);
+  const homeAfterDollar = await worker.fetch(new Request("https://mujica.studio/"), env);
+  const homeAfterDollarHtml = await homeAfterDollar.text();
+  assert.equal(homeAfterDollar.status, 200);
+  assert.equal((homeAfterDollarHtml.match(/<!doctype html>/gi) || []).length, 1);
+  assert.ok(homeAfterDollarHtml.includes("Nocturne $` $&amp; $&#39; $$"));
+});
+
+test("ProjectStore CRUD, sync reservation fields, MIDI round-trip, and mini-waterfall SVG", async () => {
+  const store = new ProjectStore(new MemoryStorageAdapter());
+
+  const p1 = await store.createBlankProject({ title: "Sketch One", bpm: 128, theme: "aurora" });
+  assert.ok(p1.id);
+  assert.equal(p1.title, "Sketch One");
+  assert.equal(p1.source, "blank");
+  assert.equal(p1.syncId, null);
+  assert.equal(p1.syncRevision, 0);
+  assert.equal(p1.dirty, true);
+  assert.equal(p1.lastSyncedAt, null);
+
+  // Rename increments syncRevision
+  const renamed = await store.renameProject(p1.id, "Sketch One (Edit)");
+  assert.equal(renamed.title, "Sketch One (Edit)");
+  assert.equal(renamed.syncRevision, 1);
+  assert.equal(renamed.dirty, true);
+
+  // Duplicate creates independent record
+  const dup = await store.duplicateProject(p1.id);
+  assert.notEqual(dup.id, p1.id);
+  assert.ok(dup.title.includes("Copy"));
+  assert.equal((await store.listProjects()).length, 2);
+
+  // Save snapshot with v2 notes + MIDI round-trip
+  const v2Json = JSON.stringify({
+    version: 2,
+    title: "MIDI Test",
+    bpm: 120,
+    ppq: 480,
+    ts_num: 4,
+    ts_den: 4,
+    tracks: [[0, "Piano", 0, 0, 0, 0, 0.85, 0, 0, 0]],
+    notes: [
+      [1, 60, 0, 480, 100, 0, 0, 0, 0, 0],
+      [2, 64, 480, 480, 90, 0, 0, 0, 0, 0],
+      [3, 67, 960, 480, 105, 0, 0, 0, 0, 0],
+    ],
+  });
+  const saved = await store.saveSnapshot(p1.id, { title: "MIDI Test", projectJson: v2Json, theme: "concert" });
+  assert.equal(saved.meta.noteCount, 3);
+  assert.equal(saved.meta.previewNotes.length, 3);
+  assert.equal(saved.meta.theme, "concert");
+
+  const midiBytes = encodeProjectToMidiBytes(saved.projectJson);
+  assert.equal(String.fromCharCode(...midiBytes.slice(0, 4)), "MThd");
+  const parsed = parseMidiToProject(midiBytes, "RoundTrip");
+  assert.equal(parsed.notes.length, 3);
+  assert.equal(parsed.notes[0][1], 60);
+  assert.equal(parsed.notes[2][1], 67);
+
+  // Template + Mini-waterfall SVG
+  const tplProj = await store.createFromTemplate(BUILTIN_TEMPLATES[0]);
+  assert.equal(tplProj.source, "template");
+  assert.equal(tplProj.demoIdx, 0);
+  const svg = renderMiniWaterfallSvg(saved.meta);
+  assert.ok(svg.startsWith("<svg"));
+  assert.ok(svg.includes("</svg>"));
+
+  // Delete
+  await store.deleteProject(dup.id);
+  assert.equal((await store.listProjects()).length, 2);
 });
 

@@ -544,4 +544,79 @@ test "daw_track_headers_and_mixer_render_more_than_6_tracks" {
   t.dispose()
 }
 
+test "daw_phase1_hub_nav_and_stage_mode_bridge" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // 1. Far-left Workspace Hub nav buttons & far-right Stage Mode button exist
+  debug_assert(t.query(view::Role::Button, label="Back to Projects").is_some(), "Back to Projects button exists")
+  debug_assert(t.query(view::Role::Button, label="Gallery").is_some(), "Gallery button exists")
+  debug_assert(t.query(view::Role::Button, label="Stage Mode").is_some(), "Stage Mode button exists")
+
+  // 2. Clicking Stage Mode switches cleanly to player mode without reload
+  t.click(view::Role::Button, label="Stage Mode")
+  t.frame(ms=16.0)
+  debug_assert(t.query(view::Role::Button, label="Open in Studio").is_some(), "Stage Mode shows cinema bar when HUD not suppressed")
+
+  // 3. HUD:1 hides Pion cinema bar so web floating Stage HUD owns the chrome
+  t.post("studio_cmd", "HUD:1")
+  t.frame(ms=16.0)
+  debug_assert(t.query(view::Role::Button, label="Open in Studio").is_none(), "HUD:1 suppresses Pion cinema bar")
+
+  // 4. Studio commands: SPEED, LOOP, SEEK, FX, TITLE, SAVED, MODE:daw
+  t.post("studio_cmd", "SPEED:1.5")
+  t.post("studio_cmd", "LOOP:1")
+  t.post("studio_cmd", "FX:2")
+  t.post("studio_cmd", "SEEK:1.5")
+  t.post("studio_cmd", "TITLE:Phase1 Nocturne")
+  t.post("studio_cmd", "SAVED:Saved · 12:00")
+  t.post("studio_cmd", "MODE:daw")
+  t.frame(ms=16.0)
+  debug_assert(t.query(view::Role::Button, label="Stage Mode").is_some(), "MODE:daw restores DAW toolbar")
+  debug_assert(t.find("Phase1 Nocturne").is_some(), "TITLE command renamed project in top bar")
+  debug_assert(t.find("Saved · 12:00").is_some(), "SAVED command updated autosave status")
+
+  // 5. Navigating to Projects & Gallery updates status cleanly
+  t.click(view::Role::Button, label="Back to Projects")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Opening projects...").is_some(), "Back to Projects triggered nav bridge")
+  t.click(view::Role::Button, label="Gallery")
+  t.frame(ms=16.0)
+  debug_assert(t.find("Opening gallery...").is_some(), "Gallery button triggered nav bridge")
+
+  worker.close()
+  t.dispose()
+}
+
+test "daw_autosave_dirty_on_live_preview_and_track_volume" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let s = DawState::new(default_config(), worker)
+  debug_assert(!s.autosave_dirty, "starts clean")
+
+  // 1. Piano Roll live preview commit marks dirty & debounces autosave
+  s.begin_live_preview()
+  s.commit_live_preview("Moved note")
+  debug_assert(s.autosave_dirty, "commit_live_preview marks autosave_dirty")
+  debug_assert(s.save_status.untracked() == "Saving...", "commit_live_preview updates save_status")
+  s.step_frame(1.0)
+  debug_assert(!s.autosave_dirty, "autosave flushes after cooldown")
+
+  // 2. Track volume fader change marks dirty & debounces autosave
+  s.set_track_volume_01(0, 0.5)
+  debug_assert(s.autosave_dirty, "set_track_volume_01 marks autosave_dirty")
+  debug_assert(s.save_status.untracked() == "Saving...", "set_track_volume_01 updates save_status")
+  s.step_frame(1.0)
+  debug_assert(!s.autosave_dirty, "track volume autosave flushes after cooldown")
+
+  worker.close()
+}
+
 

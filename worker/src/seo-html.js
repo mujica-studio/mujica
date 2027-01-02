@@ -30,6 +30,57 @@ function formatDuration(secs) {
   return `${m}:${rem < 10 ? "0" : ""}${rem}`;
 }
 
+function renderGalleryCardHtml(p) {
+  const pal = getThemePalette(p.theme);
+  const bpm = Math.round(p.stats?.bpm || 120);
+  const dur = formatDuration(p.stats?.durationSecs || 30);
+  const notes = p.stats?.noteCount || 0;
+  const tPills = (p.tags || [])
+    .slice(0, 4)
+    .map((t) => `<span class="mj-chip">#${escHtml(t)}</span>`)
+    .join("");
+  return `<article class="mj-card">
+    <div class="mj-thumb">
+      <a href="/p/${escHtml(p.slug)}" aria-label="播放 ${escHtml(p.title)}">
+        <img src="/og/${escHtml(p.slug)}.svg" alt="${escHtml(p.title)} Perform Stage preview" loading="lazy" width="600" height="315">
+      </a>
+      <a class="mj-thumb-play" href="/p/${escHtml(p.slug)}">▶ 舞台播放</a>
+    </div>
+    <div class="mj-card-body">
+      <div class="mj-meta-row">
+        <span class="mj-theme-dot" style="background:${pal.accentHex}"></span>
+        <span>${escHtml(pal.name)} · ${bpm} BPM · ${dur} · ${notes} 音符</span>
+      </div>
+      <h3 class="mj-card-title"><a href="/p/${escHtml(p.slug)}">${escHtml(p.title)}</a></h3>
+      <div class="mj-card-sub">by ${escHtml(p.author || "Mujica Studio")}</div>
+      ${p.description ? `<p class="mj-card-desc">${escHtml(p.description.slice(0, 120))}</p>` : ""}
+      ${tPills ? `<div class="mj-chips">${tPills}</div>` : ""}
+      <div class="mj-card-actions">
+        <a class="mj-btn primary sm" href="/p/${escHtml(p.slug)}">▶ 舞台播放</a>
+        <button class="mj-btn sm" type="button" data-remix-slug="${escHtml(p.slug)}">Remix 到工作台</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+export function renderStudioHtml(baseStudioHtml, origin, isProjectRoute = false) {
+  const cleanOrigin = origin.replace(/\/$/, "");
+  const robots = isProjectRoute ? "noindex, nofollow" : "index, follow";
+  const headInject = `
+<link rel="canonical" href="${escHtml(cleanOrigin)}/studio">
+<meta name="robots" content="${robots}">
+<meta property="og:site_name" content="Mujica Studio">
+<meta property="og:url" content="${escHtml(cleanOrigin)}/studio">`;
+
+  return baseStudioHtml
+    .replace("<!--MUJICA_BASE_HREF-->", `<base href="/">`)
+    .replace(
+      /https:\/\/mujica-studio\.github\.io\/mujica\/social-preview\.png/g,
+      `${cleanOrigin}/social-preview.png`
+    )
+    .replace("</head>", `${headInject}\n</head>`);
+}
+
 export function renderHomeHtml(baseIndexHtml, origin, publicPieces) {
   const cleanOrigin = origin.replace(/\/$/, "");
   const webAppLd = {
@@ -63,31 +114,37 @@ export function renderHomeHtml(baseIndexHtml, origin, publicPieces) {
 <meta property="og:url" content="${escHtml(cleanOrigin)}/">
 <script type="application/ld+json">${safeJsonForScript(webAppLd)}</script>`;
 
-  const featuredLinks = (publicPieces || [])
-    .slice(0, 8)
-    .map(
-      (p) =>
-        `<li><a href="${escHtml(cleanOrigin)}/p/${escHtml(p.slug)}">${escHtml(p.title)}</a> by ${escHtml(p.author || "Mujica Studio")} (${Math.round(p.stats?.bpm || 120)} BPM)</li>`
-    )
-    .join("");
-
-  const seoSection = `
-<section class="sr-seo" aria-label="Mujica Studio Overview" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">
-  <h1>Mujica Studio — Online MIDI DAW &amp; 88-Key Cinema Perform Stage</h1>
-  <p>Compose, edit, perform, and publish interactive MIDI piano performances rendered live in WebGL2 with SoundFont2 and WebMIDI support.</p>
-  <nav aria-label="Published Performances">
-    <a href="${escHtml(cleanOrigin)}/gallery">Explore Published Perform Stage Gallery</a>
-    <ul>${featuredLinks}</ul>
-  </nav>
-</section>`;
+  const picks = (publicPieces || []).slice(0, 6);
+  const picksHtml = picks.map(renderGalleryCardHtml).join("");
 
   let html = baseIndexHtml
     .replace(
       /https:\/\/mujica-studio\.github\.io\/mujica\/social-preview\.png/g,
       `${cleanOrigin}/social-preview.png`
     )
-    .replace("</head>", `${headInject}\n</head>`)
-    .replace("<body>", `<body>${seoSection}`);
+    .replace("</head>", `${headInject}\n</head>`);
+
+  const picksMarker = '<div id="mj-gallery-picks"><!--MUJICA_GALLERY_PICKS--></div>';
+  if (html.includes(picksMarker)) {
+    html = html.replace(
+      picksMarker,
+      () => `<div id="mj-gallery-picks" data-ssr="1"><div class="mj-grid">${picksHtml}</div></div>`
+    );
+  } else {
+    const featuredLinks = (publicPieces || [])
+      .slice(0, 8)
+      .map(
+        (p) =>
+          `<li><a href="${escHtml(cleanOrigin)}/p/${escHtml(p.slug)}">${escHtml(p.title)}</a> by ${escHtml(p.author || "Mujica Studio")} (${Math.round(p.stats?.bpm || 120)} BPM)</li>`
+      )
+      .join("");
+    const seoSection = `
+<section class="sr-seo" aria-label="Mujica Studio Overview" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">
+  <h1>Mujica Studio — Online MIDI DAW &amp; 88-Key Cinema Perform Stage</h1>
+  <nav aria-label="Published Performances"><a href="${escHtml(cleanOrigin)}/gallery">Explore Gallery</a><ul>${featuredLinks}</ul></nav>
+</section>`;
+    html = html.replace("<body>", () => `<body>${seoSection}`);
+  }
 
   return html;
 }
@@ -295,12 +352,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);color:var(--f
     <button id="play-hero-btn" class="hero-btn" type="button">▶ Play Performance</button>
     <div class="hero-links">
       <button id="hero-remix-btn" type="button">Open in Studio</button>
-      ${isEmbed ? `<a href="${escHtml(pageUrl)}" target="_blank" rel="noopener">Full Page ↗</a>` : `<a href="/gallery">Explore Gallery</a><button id="hero-info-btn" type="button">Details &amp; Embed</button>`}
+      <a href="/studio?remix=${escHtml(slug)}">Remix 到我的项目</a>
+      ${isEmbed ? `<a href="${escHtml(pageUrl)}" target="_blank" rel="noopener">Full Page ↗</a>` : `<a href="/">项目工作台</a><a href="/gallery">Gallery</a><button id="hero-info-btn" type="button">Details &amp; Embed</button>`}
     </div>
   </div>
 </div>
 
 ${isEmbed ? "" : `<div id="info-fab">
+  <a class="fab-btn" href="/">← 项目</a>
   <a class="fab-btn" href="/gallery">Gallery</a>
   <button id="info-toggle-btn" class="fab-btn" type="button">Info &amp; Embed</button>
 </div>`}
@@ -545,44 +604,13 @@ export function renderGalleryHtml(pieces, origin, query = "", activeTag = "") {
     },
   };
 
-  const cardsHtml = filtered
-    .map((p) => {
-      const pal = getThemePalette(p.theme);
-      const bpm = Math.round(p.stats?.bpm || 120);
-      const dur = formatDuration(p.stats?.durationSecs || 30);
-      const notes = p.stats?.noteCount || 0;
-      const tPills = (p.tags || [])
-        .slice(0, 4)
-        .map((t) => `<span class="chip">#${escHtml(t)}</span>`)
-        .join("");
-      return `<article class="card">
-        <a class="thumb" href="/p/${escHtml(p.slug)}">
-          <img src="/og/${escHtml(p.slug)}.svg" alt="${escHtml(p.title)} Perform Stage preview" loading="lazy" width="600" height="315">
-          <span class="play-badge">▶ Play</span>
-        </a>
-        <div class="body">
-          <div class="meta-row">
-            <span class="theme-dot" style="background:${pal.accentHex}"></span>
-            <span>${escHtml(pal.name)} · ${bpm} BPM · ${dur} · ${notes} notes</span>
-          </div>
-          <h2><a href="/p/${escHtml(p.slug)}">${escHtml(p.title)}</a></h2>
-          <div class="author">by ${escHtml(p.author || "Mujica Studio")}</div>
-          <p class="desc">${escHtml((p.description || "").slice(0, 140))}</p>
-          <div class="chips">${tPills}</div>
-          <div class="actions">
-            <a class="btn primary" href="/p/${escHtml(p.slug)}">Play Stage</a>
-            <a class="btn" href="/p/${escHtml(p.slug)}?mode=studio">Remix in DAW</a>
-          </div>
-        </div>
-      </article>`;
-    })
-    .join("");
+  const cardsHtml = filtered.map(renderGalleryCardHtml).join("");
 
   const tagLinks = [
-    `<a class="filter-pill ${!tagFilter ? "on" : ""}" href="/gallery">All (${pieces.length})</a>`,
+    `<a class="mj-filter-pill ${!tagFilter ? "on" : ""}" href="/gallery">全部 (${pieces.length})</a>`,
     ...topTags.map(
       (t) =>
-        `<a class="filter-pill ${tagFilter === t ? "on" : ""}" href="/gallery?tag=${encodeURIComponent(t)}">#${escHtml(t)}</a>`
+        `<a class="mj-filter-pill ${tagFilter === t ? "on" : ""}" href="/gallery?tag=${encodeURIComponent(t)}">#${escHtml(t)}</a>`
     ),
   ].join("");
 
@@ -591,10 +619,14 @@ export function renderGalleryHtml(pieces, origin, query = "", activeTag = "") {
     : "Perform Stage Gallery — Mujica Studio";
 
   return `<!doctype html>
-<html lang="en"><head>
+<html lang="zh-CN"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b0e14">
 <title>${escHtml(title)}</title>
 <meta name="description" content="Listen to and remix community MIDI performances live in WebGL2 on Mujica Studio's 88-Key Cinema Perform Stage.">
 <meta name="robots" content="${q ? "noindex, follow" : "index, follow, max-image-preview:large"}">
@@ -605,74 +637,53 @@ export function renderGalleryHtml(pieces, origin, query = "", activeTag = "") {
 <meta property="og:image" content="${escHtml(cleanOrigin)}/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">${safeJsonForScript(ld)}</script>
-<style>
-:root{color-scheme:dark;--bg:#0b0e14;--card:#141821;--line:#262d3d;--fg:#e8ecf4;--muted:#939eb2;--acc:#4cc2ff}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.5}
-header{position:sticky;top:0;z-index:10;background:rgba(11,14,20,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.nav{max-width:1180px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#fff;font-weight:750;font-size:15px}
-.brand img{width:30px;height:30px;border-radius:7px}
-.nav-actions{display:flex;gap:10px;align-items:center}
-.btn{display:inline-flex;align-items:center;justify-content:center;padding:7px 14px;border-radius:7px;border:1px solid var(--line);background:#1b202c;color:#e4e7ec;text-decoration:none;font:600 12.5px/1 system-ui,sans-serif}
-.btn:hover{border-color:#44506a;color:#fff}
-.btn.primary{background:var(--acc);border-color:var(--acc);color:#06111a}
-main{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
-.hero{margin-bottom:24px}
-.hero h1{margin:0 0 8px;font-size:30px;letter-spacing:-.02em}
-.hero p{margin:0 0 18px;color:var(--muted);max-width:660px;font-size:14.5px}
-.search-bar{display:flex;gap:8px;max-width:460px;margin-bottom:14px}
-.search-bar input{flex:1;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:#12161f;color:#fff;font:13.5px system-ui,sans-serif}
-.filters{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:24px}
-.filter-pill{padding:5px 11px;border-radius:999px;background:#161b26;border:1px solid var(--line);color:#b2bdd1;font-size:12px;text-decoration:none}
-.filter-pill.on,.filter-pill:hover{border-color:var(--acc);color:#fff;background:#1a2b3d}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;transition:transform .14s ease,border-color .14s ease}
-.card:hover{transform:translateY(-2px);border-color:#3d4963}
-.thumb{position:relative;display:block;aspect-ratio:1200/630;background:#06080f;overflow:hidden}
-.thumb img{width:100%;height:100%;object-fit:cover;display:block}
-.play-badge{position:absolute;right:12px;bottom:12px;padding:6px 12px;border-radius:999px;background:rgba(8,11,18,.82);border:1px solid rgba(255,255,255,.22);color:#fff;font:700 12px/1 system-ui,sans-serif}
-.body{padding:14px 16px 16px;display:flex;flex-direction:column;flex:1}
-.meta-row{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);margin-bottom:6px}
-.theme-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.body h2{margin:0 0 2px;font-size:16.5px;line-height:1.3}
-.body h2 a{color:#f5f7fb;text-decoration:none}
-.body h2 a:hover{color:var(--acc)}
-.author{font-size:12px;color:var(--muted);margin-bottom:8px}
-.desc{font-size:12.5px;color:#bcc5d6;margin:0 0 10px;flex:1}
-.chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
-.chip{font-size:11px;padding:2px 7px;border-radius:999px;background:#1e2432;color:#9eb0cc}
-.actions{display:flex;gap:8px}
-.empty{padding:48px 20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
-footer{max-width:1180px;margin:0 auto;padding:24px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
-footer a{color:#aeb9cd;text-decoration:none}
-</style>
-</head><body>
-<header>
-  <div class="nav">
-    <a class="brand" href="/"><img src="/logo.svg" alt="">Mujica Studio</a>
-    <div class="nav-actions">
-      <a class="btn" href="https://github.com/mujica-studio/mujica" target="_blank" rel="noopener">GitHub</a>
-      <a class="btn primary" href="/">Open DAW Studio</a>
+<link rel="stylesheet" href="/shell.css">
+</head><body data-page="gallery">
+<header class="mj-header">
+  <nav class="mj-nav" aria-label="主导航">
+    <div class="mj-nav-left">
+      <a class="mj-brand" href="/">
+        <img src="/logo.svg" alt="Mujica Studio" width="28" height="28">
+        <span>Mujica Studio</span>
+      </a>
+      <div class="mj-tabs">
+        <a class="mj-tab" href="/">项目</a>
+        <a class="mj-tab active" href="/gallery" aria-current="page">Gallery</a>
+      </div>
     </div>
-  </div>
+    <div class="mj-nav-actions">
+      <button type="button" class="mj-btn" data-nav-import>导入 MIDI</button>
+      <button type="button" class="mj-btn primary" data-nav-new>+ 新建项目</button>
+    </div>
+  </nav>
 </header>
-<main>
-  <div class="hero">
-    <h1>Perform Stage Gallery</h1>
-    <p>Interactive 88-key concert waterfall performances published from Mujica Studio. Play live in WebGL2 with SoundFont2 audio, embed on any page, or open in Studio to remix.</p>
-    <form class="search-bar" method="get" action="/gallery">
-      <input type="search" name="q" value="${escHtml(query)}" placeholder="Search title, composer, tag…">
-      <button class="btn primary" type="submit">Search</button>
+
+<main class="mj-main">
+  <section class="mj-section">
+    <div class="mj-section-head">
+      <div>
+        <h1 class="mj-section-title" style="font-size:24px;">Perform Stage Gallery</h1>
+        <p class="mj-section-sub">探索社区发布的 88 键 GPU 钢琴瀑布流作品。点击「舞台播放」即刻开演，或点击「Remix 到工作台」克隆至本地项目库二次编曲。</p>
+      </div>
+    </div>
+
+    <form class="mj-search-bar" method="get" action="/gallery">
+      <input type="search" name="q" value="${escHtml(query)}" placeholder="搜索曲名、作者、标签…">
+      <button class="mj-btn primary" type="submit">搜索</button>
     </form>
-    <div class="filters">${tagLinks}</div>
-  </div>
-  ${filtered.length ? `<section class="grid">${cardsHtml}</section>` : `<div class="empty">No published performances match your filter yet. <a href="/" style="color:#4cc2ff">Open Mujica Studio</a> and click <strong>Publish</strong> to share the first one!</div>`}
+    <div class="mj-filters">${tagLinks}</div>
+
+    ${filtered.length ? `<section class="mj-grid">${cardsHtml}</section>` : `<div class="mj-hero-empty"><h1>暂无匹配的公开作品</h1><p>换一个筛选标签，或回到项目工作台创作并发布第一首作品。</p><div class="mj-hero-cta"><a class="mj-btn primary" href="/">返回项目工作台</a></div></div>`}
+  </section>
 </main>
-<footer>
-  <span>Mujica Studio — Pion + Invar + Rust MIDI DAW &amp; Concert Stage</span>
-  <span><a href="/sitemap.xml">Sitemap</a> · <a href="/">Studio</a></span>
+
+<footer class="mj-footer">
+  <span>Mujica Studio · Pion + Invar GPU DAW &amp; 88-Key Perform Stage</span>
+  <span><a href="/">项目工作台</a> · <a href="/studio">打开 Studio</a> · <a href="/sitemap.xml">Sitemap</a></span>
 </footer>
+
+<input id="mj-file-input" type="file" accept=".mid,.midi,.mujica.json,.json" multiple hidden>
+<script type="module" src="/hub.mjs"></script>
 </body></html>`;
 }
 
@@ -681,6 +692,7 @@ export function renderSitemapXml(pieces, origin) {
   const today = new Date().toISOString().slice(0, 10);
   const urls = [
     `<url><loc>${escHtml(cleanOrigin)}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
+    `<url><loc>${escHtml(cleanOrigin)}/studio</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>`,
     `<url><loc>${escHtml(cleanOrigin)}/gallery</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
   ];
   for (const p of pieces) {

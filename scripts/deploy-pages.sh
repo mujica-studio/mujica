@@ -12,7 +12,7 @@ fi
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-for f in index.html host.js host_webgpu.js inter.woff2 mujica_synth.mjs mujica_synth_worklet.mjs mujica_synth.wasm piano_studio.mjs publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs pion_synth_rt.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
+for f in index.html studio.html studio_shell.mjs hub.mjs projects_store.mjs shell.css host.js host_webgpu.js inter.woff2 mujica_synth.mjs mujica_synth_worklet.mjs mujica_synth.wasm piano_studio.mjs publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs pion_synth_rt.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
   cp "$WEB_DIR/$f" "$STAGE/$f"
 done
 
