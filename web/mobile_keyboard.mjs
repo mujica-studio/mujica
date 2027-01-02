@@ -101,8 +101,7 @@ function buildFromWhites(whites) {
     if (i < n - 1 && nextPitch <= MAX_MIDI && isBlackPitch(nextPitch)) {
       const semi = nextPitch % 12;
       const off = BLACK_OFFSET_IN_WHITE[semi] ?? 0.68;
-      const centerFrac = (i + off) / n;
-      const leftFrac = centerFrac - blackWidthFrac * 0.5;
+      const leftFrac = (i + off) / n;
       blackKeys.push({
         pitch: nextPitch,
         leftFrac: clamp(leftFrac, 0, 1 - blackWidthFrac),
@@ -147,7 +146,7 @@ function injectKeyboardStyles() {
   display:flex;
   align-items:center;
   gap:6px;
-  padding:6px max(10px,env(safe-area-inset-left)) 6px max(10px,env(safe-area-inset-right));
+  padding:6px max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left));
   border-bottom:1px solid rgba(255,255,255,.08);
   flex-wrap:nowrap;
   overflow-x:auto;
@@ -237,7 +236,7 @@ function injectKeyboardStyles() {
   box-shadow:0 0 16px rgba(76,194,255,.75);
 }
 @media (orientation: landscape) and (max-height: 540px){
-  .mj-mkbd-bar{padding:4px max(10px,env(safe-area-inset-left)) 4px max(10px,env(safe-area-inset-right))}
+  .mj-mkbd-bar{padding:4px max(10px,env(safe-area-inset-right)) 4px max(10px,env(safe-area-inset-left))}
   .mj-mkbd-btn{min-height:30px;font-size:11px;padding:0 8px}
   .mj-mkbd-keys{height:122px}
   .mj-mkbd-white{font-size:8.5px;padding-bottom:4px}

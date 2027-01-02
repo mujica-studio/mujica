@@ -861,6 +861,7 @@ export function attachStudioShell({ showToast, synth, hostMode = "studio", piece
 
   function applyStageState(st) {
     const wasActive = stageActive;
+    const wasPlaying = stagePlaying;
     stageActive = Boolean(st.player);
     stagePlaying = Boolean(st.playing);
     stageDuration = Math.max(1, Number(st.dur) || stageDuration);
@@ -909,6 +910,11 @@ export function attachStudioShell({ showToast, synth, hostMode = "studio", piece
       } else {
         scheduleFade();
       }
+    } else if (stageActive && stagePlaying && !wasPlaying) {
+      if (isLandscapeMobile() && !mobileKeyboard.isOpen()) {
+        flashLandscapeHint();
+      }
+      scheduleFade();
     } else if (stageActive && !stagePlaying) {
       scheduleFade();
     } else if (!stageActive) {

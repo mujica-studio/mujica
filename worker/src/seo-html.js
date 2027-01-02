@@ -305,7 +305,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);color:var(--f
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 
 /* Expandable SEO / Info / Embed Drawer */
-#info-drawer{position:fixed;top:max(60px,calc(54px + env(safe-area-inset-top)));right:max(12px,env(safe-area-inset-right));bottom:max(20px,calc(16px + env(safe-area-inset-bottom)));width:min(380px,calc(100vw - 24px));background:rgba(15,19,27,.97);border:1px solid #2f3542;border-radius:12px;padding:18px;overflow:auto;z-index:42;box-shadow:0 20px 60px rgba(0,0,0,.72);transform:translateX(120%);transition:transform .22s ease;box-sizing:border-box}
+#info-drawer{position:fixed;top:max(60px,calc(54px + env(safe-area-inset-top)));right:max(12px,env(safe-area-inset-right));bottom:max(20px,calc(16px + env(safe-area-inset-bottom)));width:min(380px,calc(100vw - 24px));background:rgba(15,19,27,.97);border:1px solid #2f3542;border-radius:12px;padding:18px;overflow:auto;z-index:45;box-shadow:0 20px 60px rgba(0,0,0,.72);transform:translateX(120%);transition:transform .22s ease;box-sizing:border-box}
 #info-drawer.open{transform:translateX(0)}
 #info-drawer .drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 #info-drawer .drawer-close{flex:0 0 auto;width:32px;height:32px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#d7deea;font:600 14px/1 system-ui,sans-serif;cursor:pointer}

@@ -829,7 +829,7 @@ a {
 
 @media (max-width: 767px) {
   .mj-nav {
-    padding: 8px max(12px, env(safe-area-inset-left)) 8px max(12px, env(safe-area-inset-right));
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
     gap: 8px;
   }
   .mj-nav-left {
@@ -882,7 +882,7 @@ a {
     font-size: 13.5px;
   }
   .mj-main {
-    padding: 18px max(14px, env(safe-area-inset-left)) max(60px, calc(40px + env(safe-area-inset-bottom))) max(14px, env(safe-area-inset-right));
+    padding: 18px max(14px, env(safe-area-inset-right)) max(60px, calc(40px + env(safe-area-inset-bottom))) max(14px, env(safe-area-inset-left));
   }
   .mj-hero-empty {
     padding: 20px 16px;

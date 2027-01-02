@@ -633,7 +633,7 @@ pub fn DawState::toggle_play(self : DawState) -> Unit {
     let dur = mujica_midi::project_duration_secs(proj)
     let la = self.loop_a_secs.untracked()
     let lb = self.loop_b_secs.untracked()
-    if la >= 0.0 && lb > la + 0.1 {
+    if self.loop_enabled.untracked() && la >= 0.0 && lb > la + 0.1 {
       let cur = self.pos_secs.untracked()
       if cur < la || cur >= lb - 0.05 {
         self.pos_secs.set(la)
@@ -2398,7 +2398,7 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
     let mut next_s = prev_s + eff_dt
     let la = self.loop_a_secs.untracked()
     let lb = self.loop_b_secs.untracked()
-    if la >= 0.0 && lb > la + 0.1 && next_s >= lb {
+    if self.loop_enabled.untracked() && la >= 0.0 && lb > la + 0.1 && next_s >= lb {
       next_s = la
       let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
     } else if next_s >= dur {
@@ -2411,11 +2411,11 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
         let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
       }
     }
-    self.pos_secs.set(next_s)
 
     let wrapped = next_s < prev_s
     let ev_start = if wrapped { next_s } else { prev_s }
-    let ev_end = if wrapped { next_s + 0.0001 } else { next_s }
+    let ev_end = if wrapped { next_s + 0.0002 } else { next_s }
+    self.pos_secs.set(ev_end)
     let evs = mujica_midi::collect_step_events(proj, ev_start, ev_end, prev_s <= 0.0001 || wrapped)
     let mut peak_hit = 0.0
     let mut i = 0

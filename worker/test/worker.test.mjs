@@ -382,6 +382,7 @@ test("Phase 2 Mobile Stage SSR, PWA manifest, and multi-touch keyboard geometry"
   assert.ok(pieceHtml.includes('apple-mobile-web-app-capable'));
   assert.ok(pieceHtml.includes('viewport-fit=cover'));
   assert.ok(pieceHtml.includes('id="info-drawer"'));
+  assert.ok(pieceHtml.includes('#info-drawer{') && pieceHtml.includes('z-index:45'));
   assert.ok(!pieceHtml.includes('fetch("/A320U.sf2")'));
 
   // 2. `/gallery` includes iOS PWA meta tags and Free Play CTA
@@ -408,13 +409,22 @@ test("Phase 2 Mobile Stage SSR, PWA manifest, and multi-touch keyboard geometry"
   assert.equal(twoOct.whiteKeys[0].pitch, 60); // C4
   assert.equal(twoOct.blackKeys.every((bk) => bk.pitch < twoOct.whiteKeys[13].pitch), true);
 
-  // Upper 61% on C#4 center hits black key (61); lower 38% at same X hits white key (60 or 62)
+  // Black keys straddle adjacent white-key seams (e.g. C#4 straddles seam at 1/14, F#4 at 4/14, G#4 at 5/14)
   const cs4 = twoOct.blackKeys.find((b) => b.pitch === 61);
-  assert.ok(cs4);
-  const hitBlack = hitTestLayout(twoOct, cs4.leftFrac + cs4.widthFrac * 0.5, 0.35);
+  const fs4 = twoOct.blackKeys.find((b) => b.pitch === 66);
+  const gs4 = twoOct.blackKeys.find((b) => b.pitch === 68);
+  assert.ok(cs4 && fs4 && gs4);
+  const seamCD = 1 / 14;
+  assert.ok(cs4.leftFrac < seamCD && cs4.leftFrac + cs4.widthFrac > seamCD, "C#4 straddles C/D seam");
+  assert.ok(fs4.leftFrac < 4 / 14 && fs4.leftFrac + fs4.widthFrac > 4 / 14, "F#4 straddles F/G seam");
+  assert.ok(gs4.leftFrac < 5 / 14 && gs4.leftFrac + gs4.widthFrac > 5 / 14, "G#4 straddles G/A seam");
+
+  // Upper 60% on C/D seam hits C#4 (61); lower 40% left of seam hits C4 (60), right hits D4 (62)
+  const hitBlack = hitTestLayout(twoOct, seamCD, 0.35);
   assert.equal(hitBlack.pitch, 61);
-  const hitWhiteLower = hitTestLayout(twoOct, cs4.leftFrac + cs4.widthFrac * 0.1, 0.85);
+  const hitWhiteLower = hitTestLayout(twoOct, seamCD - 0.005, 0.85);
   assert.equal(hitWhiteLower.pitch, 60);
+  assert.equal(hitTestLayout(twoOct, seamCD + 0.005, 0.85).pitch, 62);
   assert.ok(hitWhiteLower.vel > hitTestLayout(twoOct, 0.02, 0.1).vel);
 });
 
