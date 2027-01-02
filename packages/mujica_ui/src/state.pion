@@ -427,8 +427,18 @@ pub fn DawState::selected_track(self : DawState) -> mujica_midi::Track {
   }
 }
 
+pub fn DawState::bump_track_slot(self : DawState, slot : Int) -> Unit {
+  if slot >= 0 && slot < self.track_slot_ver.length() {
+    self.track_slot_ver[slot].set(self.track_slot_ver[slot].untracked() + 1)
+  } else {
+    self.library_ver.set(self.library_ver.untracked() + 1)
+  }
+}
+
 pub fn DawState::track_inst_label(self : DawState, track_id : Int) -> String {
-  let _ = self.library_ver.get()
+  if track_id < 0 || track_id >= self.track_slot_ver.length() {
+    let _ = self.library_ver.get()
+  }
   let proj = self.project_for_track(track_id)
   if track_id >= 0 && track_id < self.track_inst_names.length() {
     let name = self.track_inst_names[track_id]
@@ -445,7 +455,11 @@ pub fn DawState::track_inst_label(self : DawState, track_id : Int) -> String {
 }
 
 pub fn DawState::track_is_vst(self : DawState, track_id : Int) -> Bool {
-  let _ = self.library_ver.get()
+  if track_id >= 0 && track_id < self.track_slot_ver.length() {
+    let _ = self.track_slot_ver[track_id].get()
+  } else {
+    let _ = self.library_ver.get()
+  }
   if track_id >= 0 && track_id < self.track_inst_is_vst.length() {
     self.track_inst_is_vst[track_id]
   } else {
@@ -557,13 +571,22 @@ pub fn DawState::handle_worker_event(self : DawState, ev : mujica_synth::Ev) -> 
       if sfs.length() > 0 { self.soundfonts_list = sfs }
       if def_sf != "" && self.track_inst_names.length() > 0 && !self.track_inst_is_vst[0] {
         self.track_inst_names[0] = def_sf
+        self.bump_track_slot(0)
       }
       self.library_ver.set(self.library_ver.untracked() + 1)
       self.status_msg.set("Native engine ready: \{out} (\{khz} kHz) · \{plugins.length()} VSTs · \{sfs.length()} SF2s")
     }
     mujica_synth::Ev::EngineMeter(playing, pos, _dur, peak, slot_peaks, active_plugins, midi_port) => {
       if self.engine_native.untracked() {
-        if playing { self.pos_secs.set(pos) }
+        if playing {
+          let cur = self.pos_secs.untracked()
+          let diff = pos - cur
+          if diff > 0.06 || diff < -0.06 {
+            self.pos_secs.set(pos)
+          } else {
+            self.pos_secs.set(cur + diff * 0.35)
+          }
+        }
         self.master_peak.set(peak)
         let mut i = 0
         while i < slot_peaks.length() && i < self.slot_peaks.length() {
@@ -586,6 +609,7 @@ pub fn DawState::handle_worker_event(self : DawState, ev : mujica_synth::Ev) -> 
       self.ensure_track_inst_slots(slot + 1)
       self.track_inst_names[slot] = name
       self.track_inst_is_vst[slot] = true
+      self.bump_track_slot(slot)
       self.library_ver.set(self.library_ver.untracked() + 1)
       self.status_msg.set("Loaded VST \{name} on Track \{slot + 1} (host PID \{pid})")
     }
@@ -629,6 +653,7 @@ pub fn DawState::toggle_play(self : DawState) -> Unit {
       self.pos_secs.set(0.0)
     }
     self.playing.set(true)
+    hostapi::request_frame_on()
     let _ = self.worker.send(mujica_synth::Cmd::EnginePlay(self.pos_secs.untracked()))
     self.status_msg.set("Playing \{proj.title}")
   }
@@ -652,11 +677,21 @@ pub fn DawState::stop_or_rewind(self : DawState) -> Unit {
   }
 }
 
+pub fn DawState::seek_to_secs(self : DawState, secs : Double) -> Unit {
+  let dur = mujica_midi::project_duration_secs(self.project_val)
+  let hi = if dur > 0.0 { dur } else { 0.0 }
+  let clamped = mujica_midi::clamp_f(secs, 0.0, hi)
+  self.pos_secs.set(clamped)
+  let _ = self.worker.send(mujica_synth::Cmd::EngineSeek(clamped))
+  let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+  if self.player_mode.untracked() {
+    self.emit_stage_state()
+  }
+}
+
 pub fn DawState::seek_to_tick(self : DawState, tick : Int) -> Unit {
   let secs = mujica_midi::project_tick_to_secs(self.project_val, tick)
-  self.pos_secs.set(if secs < 0.0 { 0.0 } else { secs })
-  let _ = self.worker.send(mujica_synth::Cmd::EngineSeek(secs))
-  let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+  self.seek_to_secs(secs)
 }
 
 pub fn DawState::toggle_record(self : DawState) -> Unit {
@@ -691,11 +726,13 @@ pub fn DawState::toggle_record(self : DawState) -> Unit {
       self.count_in_beats_left.set(beats)
       self.count_in_accum = 0.0
       self.playing.set(false)
+      hostapi::request_frame_on()
       let _ = self.worker.send(mujica_synth::Cmd::MetronomeClick(true))
       self.status_msg.set("Count-in: 1 / \{beats}...")
     } else {
       self.recorder.start(self.frame_clock)
       self.playing.set(true)
+      hostapi::request_frame_on()
       let _ = self.worker.send(mujica_synth::Cmd::EnginePlay(self.pos_secs.untracked()))
       self.status_msg.set("● Recording MIDI on Track \{self.selected_track_id.untracked() + 1}...")
     }
@@ -853,6 +890,7 @@ pub fn DawState::press_live_key(self : DawState, pitch : Int, velocity : Int) ->
     self.slot_peaks[tid] = pk
   }
   self.meter_ver.set(self.meter_ver.untracked() + 1)
+  hostapi::request_frame_on()
   self.status_msg.set("Audition \{mujica_midi::pitch_name(p)} · vel \{velocity} · Track \{tid + 1}")
 }
 
@@ -1275,6 +1313,7 @@ pub fn DawState::load_soundfont_on_selected(self : DawState, name : String, path
   self.ensure_track_inst_slots(tid + 1)
   self.track_inst_names[tid] = name
   self.track_inst_is_vst[tid] = false
+  self.bump_track_slot(tid)
   self.library_ver.set(self.library_ver.untracked() + 1)
   if path == "" {
     let next = mujica_midi::set_track_program(self.project_val, tid, 0, 0)
@@ -1851,6 +1890,7 @@ pub fn DawState::mark_dirty(self : DawState) -> Unit {
   self.autosave_dirty = true
   self.autosave_cooldown = 0.8
   self.save_status.set("Saving...")
+  hostapi::request_frame_on()
 }
 
 pub fn DawState::emit_autosave(self : DawState) -> Unit {
@@ -2047,11 +2087,7 @@ pub fn DawState::handle_studio_cmd(self : DawState, payload : String) -> Bool {
   }
   match str_after_prefix(payload, "SEEK:") {
     Some(v) => {
-      let dur = mujica_midi::project_duration_secs(self.project_val)
-      let secs = mujica_midi::clamp_f(parse_double_simple(v, 0.0), 0.0, if dur > 0.0 { dur } else { 0.0 })
-      self.pos_secs.set(secs)
-      let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
-      if self.player_mode.untracked() { self.emit_stage_state() }
+      self.seek_to_secs(parse_double_simple(v, 0.0))
       return true
     }
     None => ()
@@ -2120,7 +2156,26 @@ pub fn DawState::export_video(self : DawState) -> Unit {
   self.status_msg.set("Exporting 1080p 60fps Video (\{theme_str} · \{aspect_str}) -> mujica-performance-1080p.mp4")
 }
 
+pub fn DawState::needs_frame_pump(self : DawState) -> Bool {
+  if self.playing.untracked() || self.count_in_beats_left.untracked() > 0 || self.autosave_dirty {
+    return true
+  }
+  if !self.engine_native.untracked() && self.master_peak.untracked() > 0.005 {
+    return true
+  }
+  let mut li = 0
+  while li < self.live_notes.length() {
+    let ln = self.live_notes[li]
+    if ln.released_secs >= 1.0e8 || self.frame_clock < ln.released_secs + 3.9 {
+      return true
+    }
+    li = li + 1
+  }
+  false
+}
+
 pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
+  if dt <= 0.0 { return }
   self.frame_clock = self.frame_clock + dt
 
   // 1234 Count-in state machine before punching into live MIDI recording
@@ -2155,28 +2210,51 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
   if !self.engine_native.untracked() {
     let mp = self.master_peak.untracked()
     if mp > 0.005 {
-      self.master_peak.set(mp * 0.90)
-      let mut i = 0
-      while i < self.slot_peaks.length() {
-        self.slot_peaks[i] = self.slot_peaks[i] * 0.90
-        i += 1
+      // Frame-rate independent VU meter decay (equivalent to 0.90 per 16ms frame).
+      let decay = mujica_midi::clamp_f(1.0 - dt * 6.5, 0.35, 0.99)
+      let next_mp = mp * decay
+      if next_mp <= 0.005 {
+        self.master_peak.set(0.0)
+        let mut i = 0
+        while i < self.slot_peaks.length() {
+          self.slot_peaks[i] = 0.0
+          i += 1
+        }
+      } else {
+        self.master_peak.set(next_mp)
+        let mut i = 0
+        while i < self.slot_peaks.length() {
+          self.slot_peaks[i] = self.slot_peaks[i] * decay
+          i += 1
+        }
       }
       self.meter_ver.set(self.meter_ver.untracked() + 1)
     }
   }
 
-  if !self.playing.untracked() && self.main_view.untracked() == 1 {
+  // Prune finished live audition notes past their trail horizon so live_notes stays bounded.
+  if self.live_notes.length() > 0 {
+    let mut write_i = 0
+    let mut read_i = 0
     let mut live_active = false
-    let mut li = 0
-    while li < self.live_notes.length() {
-      let ln = self.live_notes[li]
-      if ln.released_secs >= 1.0e8 || self.frame_clock < ln.released_secs + 3.9 {
-        live_active = true
-        break
+    while read_i < self.live_notes.length() {
+      let ln = self.live_notes[read_i]
+      let alive = ln.released_secs >= 1.0e8 || self.frame_clock < ln.released_secs + 4.2
+      if alive {
+        if ln.released_secs >= 1.0e8 || self.frame_clock < ln.released_secs + 3.9 {
+          live_active = true
+        }
+        if write_i != read_i {
+          self.live_notes[write_i] = ln
+        }
+        write_i = write_i + 1
       }
-      li = li + 1
+      read_i = read_i + 1
     }
-    if live_active {
+    while self.live_notes.length() > write_i {
+      let _ = self.live_notes.pop()
+    }
+    if !self.playing.untracked() && self.main_view.untracked() == 1 && live_active {
       self.live_ver.set(self.live_ver.untracked() + 1)
     }
   }
@@ -2189,13 +2267,21 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
     }
   }
 
-  if self.playing.untracked() && !self.engine_native.untracked() {
+  if self.playing.untracked() && self.engine_native.untracked() {
+    // Smoothly extrapolate playhead between 20Hz native engine meter updates.
+    let dur = mujica_midi::project_duration_secs(self.project_val)
+    let spd = self.playback_speed.untracked()
+    let eff_dt = dt * (if spd > 0.1 { spd } else { 1.0 })
+    let next_s = mujica_midi::clamp_f(self.pos_secs.untracked() + eff_dt, 0.0, if dur > 0.0 { dur } else { 0.0 })
+    self.pos_secs.set(next_s)
+  } else if self.playing.untracked() && !self.engine_native.untracked() {
     let proj = self.project_val
     let prev_s = self.pos_secs.untracked()
     let dur = mujica_midi::project_duration_secs(proj)
     let spd = self.playback_speed.untracked()
     let eff_dt = dt * (if spd > 0.1 { spd } else { 1.0 })
     let mut next_s = prev_s + eff_dt
+    let mut ended_now = false
     if next_s >= dur {
       if self.loop_enabled.untracked() {
         next_s = 0.0
@@ -2203,10 +2289,15 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
       } else {
         next_s = dur
         self.playing.set(false)
+        ended_now = true
         let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
       }
     }
     self.pos_secs.set(next_s)
+    if ended_now && self.player_mode.untracked() {
+      self.stage_emit_accum = 0.0
+      self.emit_stage_state()
+    }
 
     let evs = mujica_midi::collect_step_events(proj, prev_s, next_s, prev_s <= 0.0001)
     let mut peak_hit = 0.0

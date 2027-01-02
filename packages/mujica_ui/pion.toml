@@ -5,7 +5,7 @@ license = "MIT"
 
 [dependencies]
 mujica_midi = { git = "https://github.com/mujica-studio/midi.git", tag = "v0.8.1" }
-mujica_stage = { git = "https://github.com/mujica-studio/stage.git", rev = "c1925e48f244dae5b1f7cf85d3839e61e8cb14a7" }
+mujica_stage = { git = "https://github.com/mujica-studio/stage.git", rev = "3c66b5236123b586dda77c0bbd00b79440c3e700" }
 mujica_synth = { git = "https://github.com/mujica-studio/synth.git", tag = "v0.16.0" }
 hostapi = { git = "https://github.com/AFK-surf/invar.git", rev = "868ea26df422ced75117c2297c45e91c74ec84c0", subdir = "packages/hostapi" }
 paint = { git = "https://github.com/AFK-surf/invar.git", rev = "868ea26df422ced75117c2297c45e91c74ec84c0", subdir = "packages/paint" }
