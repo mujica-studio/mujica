@@ -5272,7 +5272,7 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
     pendingAdPeak = null;
   }
 
-  const hasOwnProg = (kind) => (kind >= 0 && kind <= 11) || kind === 16;
+  const hasOwnProg = (kind) => (kind >= 0 && kind <= 11) || kind === 16 || kind === 18;
   const isLiquidSpecKind = (kind) => kind === MB_KIND_LIQUID_SINGLE || kind === MB_KIND_LIQUID_REG || kind === MB_KIND_LIQUID_CLEAR;
   // Specialize liquid glass (kind 6) into small, feature-pruned programs with a float32 safety band around col.a=0.105:
   //   6  : merged liquid group (a_pad.w = f32[o + 23] > 0)
@@ -5345,7 +5345,7 @@ ${makeVSBody(VS_AD_DECLS, VS_AD_BODY)}`;
   const COLD_DRAW_SLOW_FENCE_MS = 400;
   // One private first draw at a time across this origin's pages.
   const COLD_DRAW_LOCK = 'invar-cold-first-draw';
-  const FULL_PROGRAM_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, MB_KIND_LIQUID_SINGLE,
+  const FULL_PROGRAM_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 18, MB_KIND_LIQUID_SINGLE,
     MB_KIND_LIQUID_REG, MB_KIND_LIQUID_CLEAR, MB_KINDS];
   const PFS_BODY = PFS.slice('#version 300 es\n'.length);
 
