@@ -2,6 +2,10 @@
 <html lang="en" class="d"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mujica Studio">
 <!--MUJICA_BASE_HREF-->
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
@@ -27,6 +31,7 @@
 <link rel="modulepreload" href="./piano_studio.mjs">
 <link rel="modulepreload" href="./publish.mjs">
 <link rel="modulepreload" href="./projects_store.mjs">
+<link rel="modulepreload" href="./mobile_keyboard.mjs">
 <link rel="modulepreload" href="./studio_shell.mjs">
 <style>
 :root{--b:#121417;--f:#E4E7EC}
@@ -69,7 +74,7 @@ function showToast(msg) {
 
 const synth = window.__mujicaSynth = new MujicaPianoSynth();
 synth.onStatus = (msg) => showToast(msg);
-const studioShell = window.__mujicaStudioShell = attachStudioShell({ showToast });
+const studioShell = window.__mujicaStudioShell = attachStudioShell({ showToast, synth });
 const publishBridge = window.__mujicaPublish = attachPublishBridge({
   showToast,
   onPublished: (data) => studioShell.onPublished(data),
@@ -135,11 +140,13 @@ window.clearPianoPack = () => {
 
 (async () => {
   try {
+    studioShell.setSoundpackStatus("loading", "正在预载 Steinway Model B 音色…");
     const res = await synth.loadPianoPackFromUrl("./piano_in_162.mpk", {
       name: "Steinway Model B (Piano in 162)",
     });
     if (!res.cancelled) {
       window.__mujicaPianoReady = res;
+      studioShell.setSoundpackStatus("ready", "Steinway Model B 音色已就绪");
       showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
     }
   } catch (err) {
@@ -150,10 +157,12 @@ window.clearPianoPack = () => {
       });
       if (!res.cancelled) {
         window.__mujicaPianoReady = res;
+        studioShell.setSoundpackStatus("ready", "Salamander Grand 音色已就绪");
         showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
       }
     } catch (fallbackErr) {
       console.warn("Background Salamander piano pack unavailable, using built-in GM synth:", fallbackErr);
+      studioShell.setSoundpackStatus("fallback", "内置合成音色已就绪");
     }
   }
 })();

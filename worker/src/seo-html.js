@@ -249,11 +249,15 @@ export function renderPieceHtml(piece, origin, relatedPieces = [], isEmbed = fal
 <html lang="en" class="d"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mujica Studio">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#121417">
+<meta name="theme-color" content="#0b0e14">
 <title>${escHtml(pageTitle)}</title>
 <meta name="description" content="${escHtml(desc)}">
 <meta name="author" content="${escHtml(author)}">
@@ -285,6 +289,8 @@ export function renderPieceHtml(piece, origin, relatedPieces = [], isEmbed = fal
 <link rel="modulepreload" href="/pion_wasm_rt_web.min.mjs">
 <link rel="modulepreload" href="/pion_synth_rt.mjs">
 <link rel="modulepreload" href="/mujica_synth.mjs">
+<link rel="modulepreload" href="/mobile_keyboard.mjs">
+<link rel="modulepreload" href="/studio_shell.mjs">
 <link rel="modulepreload" href="/publish.mjs">
 <style>
 :root{--b:#07090f;--f:#E4E7EC;--acc:${pal.accentHex}}
@@ -295,29 +301,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);color:var(--f
 #boot img{width:64px;height:64px;border-radius:14px;filter:drop-shadow(0 8px 20px rgba(0,0,0,.55))}
 #c{width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
 #ime{left:0;top:0;width:2px;height:20px;opacity:0;padding:0;border:0;resize:none;font-size:16px;color:#0000;background:0;outline:0;pointer-events:none}
-#toast{position:fixed;top:52px;left:50%;transform:translateX(-50%) translateY(-6px);opacity:0;pointer-events:none;padding:6px 14px;border-radius:999px;font:500 12px/1.3 system-ui,-apple-system,sans-serif;color:#E4E7EC;background:rgba(20,24,32,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);box-shadow:0 8px 24px rgba(0,0,0,.55);transition:opacity .18s ease,transform .18s ease;z-index:40}
+#toast{position:fixed;top:max(54px,calc(48px + env(safe-area-inset-top)));left:50%;transform:translateX(-50%) translateY(-6px);opacity:0;pointer-events:none;padding:6px 14px;border-radius:999px;font:500 12px/1.3 system-ui,-apple-system,sans-serif;color:#E4E7EC;background:rgba(20,24,32,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);box-shadow:0 8px 24px rgba(0,0,0,.55);transition:opacity .18s ease,transform .18s ease;z-index:48}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 
-/* Cinema Play Overlay (unlocks Web Audio + starts Perform Stage in one click) */
-#play-hero{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,rgba(8,12,22,.42),rgba(4,6,11,.74));backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:25;transition:opacity .28s ease}
-#play-hero.hidden{opacity:0;pointer-events:none}
-.hero-card{max-width:460px;width:calc(100% - 32px);padding:26px 28px;border-radius:14px;background:rgba(18,21,28,.9);border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 64px rgba(0,0,0,.65);text-align:center}
-.hero-kicker{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);margin-bottom:8px}
-.hero-title{margin:0 0 6px;font-size:24px;font-weight:750;line-height:1.2;color:#f5f7fb}
-.hero-meta{font-size:12.5px;color:#9ba4b8;margin-bottom:14px}
-.hero-desc{font-size:13px;line-height:1.5;color:#c3cbd9;margin:0 0 20px}
-.hero-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:12px 28px;border:0;border-radius:999px;background:var(--acc);color:#061018;font:700 14px/1 system-ui,-apple-system,sans-serif;cursor:pointer;box-shadow:0 8px 28px rgba(76,194,255,.35);transition:transform .12s ease,filter .12s ease}
-.hero-btn:hover{transform:translateY(-1px);filter:brightness(1.08)}
-.hero-links{display:flex;justify-content:center;gap:14px;margin-top:16px;font-size:12px}
-.hero-links a,.hero-links button{color:#9ba4b8;background:none;border:0;padding:0;cursor:pointer;text-decoration:none;font:500 12px system-ui,sans-serif}
-.hero-links a:hover,.hero-links button:hover{color:#fff}
-
 /* Expandable SEO / Info / Embed Drawer */
-#info-fab{position:fixed;right:14px;top:48px;z-index:26;display:flex;gap:8px}
-.fab-btn{padding:6px 11px;border-radius:6px;background:rgba(20,23,30,.84);border:1px solid rgba(255,255,255,.14);color:#d7deea;font:600 11.5px system-ui,sans-serif;cursor:pointer;text-decoration:none;backdrop-filter:blur(8px)}
-.fab-btn:hover{background:rgba(36,42,54,.95);color:#fff}
-#info-drawer{position:fixed;top:86px;right:14px;bottom:52px;width:min(380px,calc(100vw - 28px));background:rgba(17,20,27,.96);border:1px solid #2f3542;border-radius:10px;padding:18px;overflow:auto;z-index:30;box-shadow:0 20px 60px rgba(0,0,0,.65);transform:translateX(115%);transition:transform .22s ease}
+#info-drawer{position:fixed;top:max(60px,calc(54px + env(safe-area-inset-top)));right:max(12px,env(safe-area-inset-right));bottom:max(20px,calc(16px + env(safe-area-inset-bottom)));width:min(380px,calc(100vw - 24px));background:rgba(15,19,27,.97);border:1px solid #2f3542;border-radius:12px;padding:18px;overflow:auto;z-index:45;box-shadow:0 20px 60px rgba(0,0,0,.72);transform:translateX(120%);transition:transform .22s ease;box-sizing:border-box}
 #info-drawer.open{transform:translateX(0)}
+#info-drawer .drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+#info-drawer .drawer-close{flex:0 0 auto;width:32px;height:32px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#d7deea;font:600 14px/1 system-ui,sans-serif;cursor:pointer}
+#info-drawer .drawer-close:hover{background:rgba(255,255,255,.14);color:#fff}
 #info-drawer h1{margin:0 0 4px;font-size:18px;color:#f5f7fb}
 #info-drawer .by{font-size:12.5px;color:#98a2b3;margin-bottom:12px}
 #info-drawer .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
@@ -343,29 +335,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);color:var(--f
 <div id="boot"><img src="/logo.svg" alt="Mujica Studio" width="64" height="64"><span>Loading ${escHtml(title)} on Perform Stage…</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<div id="play-hero" role="dialog" aria-label="Play Performance">
-  <div class="hero-card">
-    <div class="hero-kicker">Mujica Studio · Perform Stage</div>
-    <h2 class="hero-title">${escHtml(title)}</h2>
-    <div class="hero-meta">${escHtml(author)} · ${bpm} BPM · ${escHtml(timeSig)} · ${durStr} · ${noteCount} notes</div>
-    <p class="hero-desc">${escHtml(desc)}</p>
-    <button id="play-hero-btn" class="hero-btn" type="button">▶ Play Performance</button>
-    <div class="hero-links">
-      <button id="hero-remix-btn" type="button">Open in Studio</button>
-      <a href="/studio?remix=${escHtml(slug)}">Remix 到我的项目</a>
-      ${isEmbed ? `<a href="${escHtml(pageUrl)}" target="_blank" rel="noopener">Full Page ↗</a>` : `<a href="/">项目工作台</a><a href="/gallery">Gallery</a><button id="hero-info-btn" type="button">Details &amp; Embed</button>`}
-    </div>
-  </div>
-</div>
-
-${isEmbed ? "" : `<div id="info-fab">
-  <a class="fab-btn" href="/">← 项目</a>
-  <a class="fab-btn" href="/gallery">Gallery</a>
-  <button id="info-toggle-btn" class="fab-btn" type="button">Info &amp; Embed</button>
-</div>`}
-
 <article id="info-drawer" aria-label="Piece Details">
-  <h1>${escHtml(title)}</h1>
+  <div class="drawer-head">
+    <h1>${escHtml(title)}</h1>
+    <button id="info-drawer-close" class="drawer-close" type="button" aria-label="关闭详情">✕</button>
+  </div>
   <div class="by">By ${escHtml(author)} · Theme: ${escHtml(pal.name)}</div>
   <div class="stats">
     <div class="stat"><b>${bpm}</b><span>BPM</span></div>
@@ -400,10 +374,12 @@ import { createPionRuntime as R } from "/pion_wasm_rt_web.min.mjs";
 import { attachHostBridge as B } from "/pion_host_bridge.mjs";
 import { MujicaPianoSynth, MujicaMidiBridge, loadStudioSettings } from "/mujica_synth.mjs";
 import { attachPublishBridge, hydratePieceIntoStudio } from "/publish.mjs";
+import { attachStudioShell } from "/studio_shell.mjs";
 
 const D = document, W = WebAssembly;
 const piece = window.__MUJICA_INITIAL_PIECE__;
 const b = D.getElementById("boot");
+const drawer = D.getElementById("info-drawer");
 const toastEl = D.getElementById("toast");
 let toastTimer = 0;
 function showToast(msg) {
@@ -431,6 +407,18 @@ try {
 const synth = window.__mujicaSynth = new MujicaPianoSynth();
 synth.onStatus = (msg) => showToast(msg);
 const publishBridge = attachPublishBridge({ showToast, apiOrigin: location.origin, currentPiece: piece });
+const studioShell = window.__mujicaStudioShell = attachStudioShell({
+  hostMode: "piece",
+  piece,
+  synth,
+  showToast,
+  onToggleInfo: () => drawer?.classList.toggle("open"),
+});
+
+D.getElementById("info-drawer-close")?.addEventListener("click", () => drawer?.classList.remove("open"));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && drawer?.classList.contains("open")) drawer.classList.remove("open");
+});
 
 const midi = window.__mujicaMidi = new MujicaMidiBridge(
   synth,
@@ -457,19 +445,13 @@ D.addEventListener("visibilitychange", () => { if (!D.hidden && synth.ctx) synth
 
 (async () => {
   try {
-    const resp = await fetch("/A320U.sf2");
-    if (!resp.ok) throw new Error("HTTP " + resp.status);
-    const buf = await resp.arrayBuffer();
-    window.__mujicaSf2Ready = synth.loadSoundFont(buf, "A320U.sf2");
-  } catch (err) {
-    console.warn("A320U.sf2 fallback:", err);
-  }
-  try {
+    studioShell.setSoundpackStatus("loading", "正在预载 Steinway Model B 音色…");
     const res = await synth.loadPianoPackFromUrl("/piano_in_162.mpk", {
       name: "Steinway Model B (Piano in 162)",
     });
     if (!res.cancelled) {
       window.__mujicaPianoReady = res;
+      studioShell.setSoundpackStatus("ready", "Steinway Model B 音色已就绪");
     }
   } catch (err) {
     console.warn("Piano in 162 pack unavailable, trying Salamander fallback:", err);
@@ -479,14 +461,17 @@ D.addEventListener("visibilitychange", () => { if (!D.hidden && synth.ctx) synth
       });
       if (!res.cancelled) {
         window.__mujicaPianoReady = res;
+        studioShell.setSoundpackStatus("ready", "Salamander Grand 音色已就绪");
       }
     } catch (fallbackErr) {
       console.warn("Salamander piano pack fallback:", fallbackErr);
+      studioShell.setSoundpackStatus("fallback", "内置合成音色已就绪");
     }
   }
 })();
 
 const logBridge = (s) => {
+  if (studioShell.handleLog(s)) return;
   if (publishBridge.handleLog(s)) return;
   if (!synth.handleLog(s)) console.log(s);
 };
@@ -497,6 +482,7 @@ const hb = window.__hostBridge = B(rt, {
     window.__invarReady = true;
     b?.remove();
     hydratePieceIntoStudio(piece, showToast);
+    studioShell.onStudioReady();
   },
   onFrame() {},
 });
@@ -504,30 +490,11 @@ const hb = window.__hostBridge = B(rt, {
 if (window.__mbhost) {
   const origLog = window.__mbhost.log ? window.__mbhost.log.bind(window.__mbhost) : console.log;
   window.__mbhost.log = (s) => {
+    if (studioShell.handleLog(s)) return;
     if (publishBridge.handleLog(s)) return;
     if (!synth.handleLog(s)) origLog(s);
   };
 }
-
-// Wire Play Hero & Info Drawer
-const hero = D.getElementById("play-hero");
-const drawer = D.getElementById("info-drawer");
-D.getElementById("play-hero-btn")?.addEventListener("click", () => {
-  unlockAudio();
-  hero?.classList.add("hidden");
-  window.__mbhost?.post?.("studio_cmd", "PLAY");
-});
-D.getElementById("hero-remix-btn")?.addEventListener("click", () => {
-  unlockAudio();
-  hero?.classList.add("hidden");
-  window.__mbhost?.post?.("studio_cmd", "MODE:studio");
-});
-D.getElementById("hero-info-btn")?.addEventListener("click", () => {
-  drawer?.classList.toggle("open");
-});
-D.getElementById("info-toggle-btn")?.addEventListener("click", () => {
-  drawer?.classList.toggle("open");
-});
 
 (async () => {
   const fp = fetch("/inter.woff2")
@@ -622,6 +589,10 @@ export function renderGalleryHtml(pieces, origin, query = "", activeTag = "") {
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mujica Studio">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -652,6 +623,7 @@ export function renderGalleryHtml(pieces, origin, query = "", activeTag = "") {
       </div>
     </div>
     <div class="mj-nav-actions">
+      <a class="mj-btn mj-nav-play" href="/studio?stage=1&amp;play=1" data-nav-play>🎹 自由弹奏</a>
       <button type="button" class="mj-btn" data-nav-import>导入 MIDI</button>
       <button type="button" class="mj-btn primary" data-nav-new>+ 新建项目</button>
     </div>

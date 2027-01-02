@@ -795,31 +795,116 @@ a {
   background: #1a2b3d;
 }
 
-/* ── Responsive ───────────────────────────────────────────────────────────── */
-@media (max-width: 760px) {
+/* ── Responsive & PWA Safe-Area (< 768px) ────────────────────────────────── */
+.mj-header {
+  padding-top: env(safe-area-inset-top);
+}
+
+.mj-nav {
+  padding-left: max(20px, env(safe-area-inset-left));
+  padding-right: max(20px, env(safe-area-inset-right));
+}
+
+.mj-main {
+  padding-left: max(20px, env(safe-area-inset-left));
+  padding-right: max(20px, env(safe-area-inset-right));
+  padding-bottom: max(72px, calc(48px + env(safe-area-inset-bottom)));
+}
+
+.mj-footer {
+  padding-bottom: max(36px, calc(20px + env(safe-area-inset-bottom)));
+}
+
+.mj-toast {
+  bottom: max(24px, calc(14px + env(safe-area-inset-bottom)));
+}
+
+.mj-btn,
+.mj-tab,
+.mj-icon-btn,
+.mj-filter-pill {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@media (max-width: 767px) {
   .mj-nav {
-    padding: 8px 14px;
-    gap: 10px;
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+  .mj-nav-left {
+    gap: 8px;
   }
   .mj-brand span {
     display: none;
   }
   .mj-tab {
-    padding: 6px 9px;
-    font-size: 12.5px;
+    min-height: 44px;
+    padding: 0 11px;
+    font-size: 13px;
   }
-  .mj-btn {
-    padding: 7px 10px;
+  .mj-nav-actions {
+    gap: 6px;
+  }
+  .mj-nav-actions .mj-btn {
+    min-height: 40px;
+    padding: 0 10px;
     font-size: 12px;
   }
+  .mj-nav-play {
+    display: none;
+  }
+  .mj-btn {
+    min-height: 44px;
+    padding: 9px 13px;
+    font-size: 13px;
+  }
+  .mj-btn.sm {
+    min-height: 42px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+  }
+  .mj-icon-btn {
+    width: 42px;
+    height: 42px;
+    font-size: 18px;
+  }
+  .mj-filter-pill {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 13px;
+    font-size: 12.5px;
+  }
+  .mj-menu button {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13.5px;
+  }
   .mj-main {
-    padding: 20px 14px 56px;
+    padding: 18px max(14px, env(safe-area-inset-right)) max(60px, calc(40px + env(safe-area-inset-bottom))) max(14px, env(safe-area-inset-left));
   }
   .mj-hero-empty {
-    padding: 20px 18px;
+    padding: 20px 16px;
+  }
+  .mj-hero-cta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .mj-hero-cta > :first-child,
+  .mj-hero-cta > :last-child {
+    grid-column: 1 / -1;
+  }
+  .mj-tpl-grid {
+    grid-template-columns: 1fr;
   }
   .mj-grid {
     grid-template-columns: 1fr;
     gap: 14px;
+  }
+  .mj-search-bar input {
+    min-height: 44px;
+    font-size: 16px;
   }
 }

@@ -25,6 +25,7 @@ const STUDIO_BASE = (() => {
 function studioUrl(id, opts = {}) {
   const qs = new URLSearchParams();
   if (opts.stage) qs.set("stage", "1");
+  if (opts.play) qs.set("play", "1");
   if (opts.remix) qs.set("remix", opts.remix);
   // Under static gh-pages subpath (e.g. /mujica/), route to studio.html?id=...
   const isSubpathStatic = STUDIO_BASE.length > 0 && STUDIO_BASE !== "";
@@ -209,6 +210,7 @@ function renderProjectsSection(mountEl, countEl, quickStripEl, projects, store, 
         <p>本地项目保存在浏览器 IndexedDB（支持 <code>.mujica.json</code> / <code>.mid</code> 随时导入导出与云端分享）。进入 Studio 时再按需加载 GPU WASM 引擎，首页秒开。</p>
         <div class="mj-hero-cta">
           <button type="button" class="mj-btn primary" data-act="new-blank">+ 新建空白项目</button>
+          <a class="mj-btn" href="${esc(studioUrl(null, { stage: true, play: true }))}" data-act="free-play">🎹 自由弹奏</a>
           <button type="button" class="mj-btn" data-act="import-file">↑ 导入 MIDI / .mujica.json</button>
           <a class="mj-btn" href="${esc(studioUrl(null))}" data-act="open-daw">打开 Studio 工作台</a>
         </div>
@@ -467,6 +469,9 @@ async function boot() {
   if (STUDIO_BASE.length > 0) {
     document.querySelectorAll('a[href="/studio"]').forEach((a) => {
       a.setAttribute("href", studioUrl(null));
+    });
+    document.querySelectorAll('a[data-nav-play]').forEach((a) => {
+      a.setAttribute("href", studioUrl(null, { stage: true, play: true }));
     });
     document.querySelectorAll('a[href="/gallery"]').forEach((a) => {
       a.setAttribute("href", "https://mujica.studio/gallery");
