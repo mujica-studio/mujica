@@ -238,7 +238,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);color:var(--f
 #boot img{width:64px;height:64px;border-radius:14px;filter:drop-shadow(0 8px 20px rgba(0,0,0,.55))}
 #c{width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
 #ime{left:0;top:0;width:2px;height:20px;opacity:0;padding:0;border:0;resize:none;font-size:16px;color:#0000;background:0;outline:0;pointer-events:none}
-#toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%) translateY(8px);opacity:0;pointer-events:none;padding:6px 14px;border-radius:4px;font:500 12px/1.3 system-ui,-apple-system,sans-serif;color:#E4E7EC;background:#22262D;border:1px solid #3A404B;box-shadow:0 6px 20px rgba(0,0,0,.55);transition:opacity .18s ease,transform .18s ease;z-index:40}
+#toast{position:fixed;top:52px;left:50%;transform:translateX(-50%) translateY(-6px);opacity:0;pointer-events:none;padding:6px 14px;border-radius:999px;font:500 12px/1.3 system-ui,-apple-system,sans-serif;color:#E4E7EC;background:rgba(20,24,32,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);box-shadow:0 8px 24px rgba(0,0,0,.55);transition:opacity .18s ease,transform .18s ease;z-index:40}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 
 /* Cinema Play Overlay (unlocks Web Audio + starts Perform Stage in one click) */
@@ -256,10 +256,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);color:var(--f
 .hero-links a:hover,.hero-links button:hover{color:#fff}
 
 /* Expandable SEO / Info / Embed Drawer */
-#info-fab{position:fixed;right:14px;bottom:14px;z-index:26;display:flex;gap:8px}
+#info-fab{position:fixed;right:14px;top:48px;z-index:26;display:flex;gap:8px}
 .fab-btn{padding:6px 11px;border-radius:6px;background:rgba(20,23,30,.84);border:1px solid rgba(255,255,255,.14);color:#d7deea;font:600 11.5px system-ui,sans-serif;cursor:pointer;text-decoration:none;backdrop-filter:blur(8px)}
 .fab-btn:hover{background:rgba(36,42,54,.95);color:#fff}
-#info-drawer{position:fixed;top:46px;right:14px;bottom:52px;width:min(380px,calc(100vw - 28px));background:rgba(17,20,27,.96);border:1px solid #2f3542;border-radius:10px;padding:18px;overflow:auto;z-index:30;box-shadow:0 20px 60px rgba(0,0,0,.65);transform:translateX(115%);transition:transform .22s ease}
+#info-drawer{position:fixed;top:86px;right:14px;bottom:52px;width:min(380px,calc(100vw - 28px));background:rgba(17,20,27,.96);border:1px solid #2f3542;border-radius:10px;padding:18px;overflow:auto;z-index:30;box-shadow:0 20px 60px rgba(0,0,0,.65);transform:translateX(115%);transition:transform .22s ease}
 #info-drawer.open{transform:translateX(0)}
 #info-drawer h1{margin:0 0 4px;font-size:18px;color:#f5f7fb}
 #info-drawer .by{font-size:12.5px;color:#98a2b3;margin-bottom:12px}
@@ -487,7 +487,16 @@ D.getElementById("info-toggle-btn")?.addEventListener("click", () => {
   const x = inst.exports;
   rt.bindExports(x);
   window.__pionInstance = inst;
-  x.main ? x.main(0, 0n) : x._start?.();
+  const m0 = x.main || x._start;
+  if (m0) {
+    if (typeof hb.enter === "function") {
+      hb.enter(m0, 0, 0n);
+      const dead = hb.dead?.();
+      if (dead) throw dead;
+    } else {
+      m0(0, 0n);
+    }
+  }
 })().catch((e) => {
   if (b) b.textContent = "Boot Error: " + (e?.message || e);
 });

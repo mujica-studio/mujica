@@ -362,12 +362,18 @@ pub fn build_player_bar(parent : view::View, s : DawState) -> Unit {
 
       let _ = <ui::Box in={bar} grow={1.0} />
 
-      // Compact theme pills (hidden in ultra-compact embed mode)
+      // Compact theme & FX style pills (hidden in ultra-compact embed mode)
       let _ = <ui::Row in={bar} gap={3.0} align={.Middle} shown_by={fn() { !s.embed_mode.get() }} rigid ref_view={fn(tp : view::View) {
         daw_toolbar_item(tp, "Obsidian", fn() { s.theme_idx.set(0) }, active_by=fn() { s.theme_idx.get() == 0 })
         daw_toolbar_item(tp, "Concert", fn() { s.theme_idx.set(1) }, active_by=fn() { s.theme_idx.get() == 1 })
         daw_toolbar_item(tp, "Ember", fn() { s.theme_idx.set(2) }, active_by=fn() { s.theme_idx.get() == 2 })
         daw_toolbar_item(tp, "Aurora", fn() { s.theme_idx.set(3) }, active_by=fn() { s.theme_idx.get() == 3 })
+        daw_vsep(tp, h=14.0)
+        daw_toolbar_item(tp, "Smoke", fn() { s.particle_style_idx.set(0) }, active_by=fn() { s.particle_style_idx.get() == 0 })
+        daw_toolbar_item(tp, "Cloud", fn() { s.particle_style_idx.set(1) }, active_by=fn() { s.particle_style_idx.get() == 1 })
+        daw_toolbar_item(tp, "Sparks", fn() { s.particle_style_idx.set(2) }, active_by=fn() { s.particle_style_idx.get() == 2 })
+        daw_toolbar_item(tp, "Silk", fn() { s.particle_style_idx.set(3) }, active_by=fn() { s.particle_style_idx.get() == 3 })
+        daw_toolbar_item(tp, "Bokeh", fn() { s.particle_style_idx.set(4) }, active_by=fn() { s.particle_style_idx.get() == 4 })
       }} />
 
       daw_vsep(bar, h=18.0)
