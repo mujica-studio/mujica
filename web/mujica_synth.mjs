@@ -360,6 +360,7 @@ export class MujicaPianoSynth {
     this.workletNode = null;
     this.fallbackNode = null;
     this.masterNode = null;
+    this._outputGain = 1.0;
     this._iosUnlocked = false;
     this._fallbackRt = null;
     this._fallbackExp = null;
@@ -455,7 +456,7 @@ export class MujicaPianoSynth {
     if (typeof ctx.createGain === "function") {
       try {
         const master = ctx.createGain();
-        master.gain.value = 1.0;
+        master.gain.value = this._outputGain;
         master.connect(ctx.destination);
         this.masterNode = master;
       } catch {}
@@ -463,6 +464,20 @@ export class MujicaPianoSynth {
     this._kickAudioSession(ctx);
     this._bootAudioEngine(ctx);
     return ctx;
+  }
+
+  setOutputGain(gain) {
+    const n = Number(gain);
+    const g = Number.isFinite(n) ? Math.max(0.25, Math.min(2.5, n)) : 1.0;
+    this._outputGain = g;
+    if (this.masterNode && this.masterNode.gain) {
+      if (this.ctx && typeof this.masterNode.gain.setTargetAtTime === "function") {
+        this.masterNode.gain.setTargetAtTime(g, this.ctx.currentTime, 0.015);
+      } else {
+        this.masterNode.gain.value = g;
+      }
+    }
+    return g;
   }
 
   async _bootAudioEngine(ctx) {
@@ -1095,7 +1110,29 @@ export class MujicaMidiBridge {
     this.selectedInName = "";
     this.selectedOutName = "";
     this.activeOut = null;
+    this.velocityCurve = "normal";
+    this.velocitySensitivity = 50;
     if (synth) synth.midiBridge = this;
+  }
+
+  setTouchCurve(curve) {
+    this.velocityCurve = curve === "soft" || curve === "hard" ? curve : "normal";
+    return this.velocityCurve;
+  }
+
+  setTouchSensitivity(sens) {
+    const n = Math.round(Number(sens));
+    this.velocitySensitivity = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 50;
+    return this.velocitySensitivity;
+  }
+
+  mapVelocity(vel) {
+    const v = Math.max(1, Math.min(127, vel | 0));
+    const presetExp = this.velocityCurve === "soft" ? 0.62 : this.velocityCurve === "hard" ? 1.25 : 0.85;
+    const sensShift = ((this.velocitySensitivity - 50) / 50) * 0.35;
+    const exp = Math.max(0.35, Math.min(2.2, presetExp - sensShift));
+    const mapped = Math.round(Math.pow(v / 127, exp) * 127);
+    return Math.max(1, Math.min(127, mapped));
   }
 
   async init() {
@@ -1156,8 +1193,9 @@ export class MujicaMidiBridge {
     const d1 = data[1] & 0x7F;
     const d2 = data.length > 2 ? data[2] & 0x7F : 0;
     if (kind === 0x90 && d2 > 0) {
-      if (this.synth) this.synth.noteOn(d1, d2, ch);
-      if (this.onMidiMessage) this.onMidiMessage({ type: "ON", channel: ch, pitch: d1, velocity: d2 });
+      const shaped = this.mapVelocity(d2);
+      if (this.synth) this.synth.noteOn(d1, shaped, ch);
+      if (this.onMidiMessage) this.onMidiMessage({ type: "ON", channel: ch, pitch: d1, velocity: shaped });
     } else if (kind === 0x80 || (kind === 0x90 && d2 === 0)) {
       if (this.synth) this.synth.noteOff(d1, ch);
       if (this.onMidiMessage) this.onMidiMessage({ type: "OFF", channel: ch, pitch: d1 });
