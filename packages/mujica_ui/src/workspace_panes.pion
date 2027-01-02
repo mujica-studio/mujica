@@ -403,118 +403,220 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
 /// Pass 2: Wide GPU Gaussian Bloom (`content_lens` blur ~28px: god-ray spotlights, stage mist, laser pillars, smoke plumes)
 /// Pass 3: Tight HDR GPU Gaussian Bloom (`content_lens` blur ~8.5px: lightsaber note halos, anamorphic flares, shockwaves, comet trails)
 /// Pass 4: Crisp HDR Foreground & 3D Steinway Keyboard (3D neon-crystal notes, sparks, bokeh rings, fallboard reflections, neighbor GI)
+fn format_mm_ss(secs : Double) -> String {
+  let safe = if secs < 0.0 { 0 } else { secs.floor().to_int() }
+  let m = safe / 60
+  let s = safe % 60
+  let mm = if m < 10 { "0\{m}" } else { "\{m}" }
+  let ss = if s < 10 { "0\{s}" } else { "\{s}" }
+  "\{mm}:\{ss}"
+}
+
 pub fn build_perform_area(parent : view::View, s : DawState) -> Unit {
-  let _ = <ui::Box
+  let _ = <ui::Col
     in={parent}
     grow={1.0}
     fill
     clip
     bg={0x020308FFL}
     shown_by={fn() { s.main_view.get() == 1 }}
-    ref_view={fn(stage_root : view::View) -> Unit {
-      let make_params = fn() -> mujica_stage::StageRenderParams {
-        let proj = s.project()
-        let _ = s.live_ver.get()
-        let pos = s.pos_secs.get()
-        mujica_stage::StageRenderParams::{
-          project: proj,
-          theme: mujica_midi::theme_from_index(s.theme_idx.get()),
-          aspect: mujica_midi::aspect_from_index(s.aspect_idx.get()),
-          enforce_aspect: false,
-          color_mode: mujica_midi::VisualColorMode::ByHand,
-          pos_secs: pos,
-          bloom: s.bloom_level.get(),
-          glow: s.glow_level.get(),
-          particles: s.particles_level.get(),
-          particle_style: mujica_stage::particle_style_from_index(s.particle_style_idx.get()),
-          lookahead_secs: 3.0,
-          show_sustain_wash: s.show_sustain_wash.get(),
-          live_notes: s.live_notes,
-          live_sustain: s.live_sustain.get(),
-          is_recording: s.recording.get(),
-          now_secs: if s.frame_clock > 0.01 { s.frame_clock } else { pos },
-        }
-      }
-      let stage_size = fn(v : view::View) -> (Double, Double) {
-        match v.laid_size_told() {
-          Some(sz) => sz
-          None => v.laid_size()
-        }
-      }
+    ref_view={fn(perform_col : view::View) -> Unit {
+      // Dedicated slim Perform Timeline / Scrub Bar at the top of the Perform stage
+      // (consistent with Tracks/Piano Roll timeline rulers, unobstructed by the bottom-right
+      // Piano Studio pill, and hidden in Stage Mode when the web floating HUD owns scrubbing).
+      let _ = <ui::Col
+        in={perform_col}
+        height={29.0}
+        rigid
+        shown_by={fn() { !(s.player_mode.get() && s.hide_player_bar.get()) }}
+        ref_view={fn(timeline_wrap : view::View) -> Unit {
+          let _ = <ui::Row
+            in={timeline_wrap}
+            height={28.0}
+            pad_x={12.0}
+            gap={10.0}
+            align={.Middle}
+            bg={0x0B0E16FFL}
+            rigid
+            ref_view={fn(bar : view::View) -> Unit {
+              let _ = <ui::Box in={bar} width={38.0} rigid>
+                <ui::Text
+                  text_by={fn() { format_mm_ss(s.pos_secs.get()) }}
+                  size={10.5}
+                  weight={600}
+                  color={c_text}
+                />
+              </ui::Box>
 
-      // Primary path: 4-Pass Portable HDR GPU Cinema Stage (identical on WebGL2/WebGPU + macOS Metal / Windows HLSL / Linux GLES3).
-      // Compiles lazily on the first visible frame so the host canvas/GPU backend is initialized; falls back seamlessly
-      // to the 2D geometry stage on headless/software hosts where shaders are unavailable.
-      let gpu_ready = mujica_stage::mount_gpu_stage(
-        stage_root,
-        fn() { s.main_view.get() == 1 },
-        make_params,
-      )
-
-      // Fallback Pass 1: 2D Backdrop (shown only while GPU shaders are not active)
-      let _ = stage_root.box(fn(bg_v : view::View) -> Unit {
-        let _ = bg_v.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
-        let _ = bg_v.rects(view::Live::By(fn() {
-          if gpu_ready.get() { return [] }
-          let (cw, ch) = stage_size(bg_v)
-          mujica_stage::build_stage_backdrop_rects(cw, ch, make_params())
-        }))
-      })
-
-      // Interactive pointer / 88-key click + glissando / playhead scrub overlay (plus 2D fallback geometry when !gpu_ready)
-      let _ = stage_root.box(fn(fg_cv : view::View) -> Unit {
-        let _ = fg_cv.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
-        let _ = fg_cv.rects(view::Live::By(fn() {
-          if gpu_ready.get() { return [] }
-          let (cw, ch) = stage_size(fg_cv)
-          mujica_stage::build_stage_fg_rects(cw, ch, make_params())
-        }))
-        let _ = fg_cv.lines(view::Live::By(fn() {
-          if gpu_ready.get() { return [] }
-          let (cw, ch) = stage_size(fg_cv)
-          mujica_stage::build_stage_fg_lines(cw, ch, make_params())
-        }))
-        let _ = fg_cv.on_drag(fn(d : view::Drag) -> Unit {
-          let (cw, ch) = fg_cv.laid_size()
-          if cw < 10.0 || ch < 10.0 { return }
-          let aspect = mujica_midi::aspect_from_index(s.aspect_idx.untracked())
-          match d.kind {
-            view::DragIs::Down => {
-              match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
-                Some(pitch) => {
-                  s.dragging_keybed = true
-                  s.last_gliss_pitch = pitch
-                  s.press_live_key(pitch, 102)
-                }
-                None => {
-                  s.dragging_keybed = false
-                  let dur = mujica_midi::project_duration_secs(s.project_untracked())
-                  s.pos_secs.set(mujica_midi::clamp_f(d.x / cw, 0.0, 1.0) * dur)
-                }
-              }
-            }
-            view::DragIs::Moved => {
-              if s.dragging_keybed {
-                match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
-                  Some(pitch) => {
-                    if pitch != s.last_gliss_pitch {
-                      if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
-                      s.last_gliss_pitch = pitch
-                      s.press_live_key(pitch, 98)
-                    }
+              let _ = bar.box(fn(track : view::View) -> Unit {
+                let _ = track.grow(view::Live::Is(1.0))
+                let _ = track.height(view::Live::Is(Some(20.0)))
+                let _ = track.says(view::Live::Is(Some(view::said(view::Role::Slider, label="Perform Timeline"))))
+                let _ = track.rects(view::Live::By(fn() -> Array[paint::Rect] {
+                  let (cw, ch) = match track.laid_size_told() {
+                    Some(sz) => sz
+                    None => track.laid_size()
                   }
-                  None => ()
-                }
-              }
-            }
-            view::DragIs::Up | view::DragIs::Off => {
-              if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
-              s.last_gliss_pitch = -1
-              s.dragging_keybed = false
+                  if cw < 12.0 || ch < 6.0 { return [] }
+                  let dur = mujica_midi::project_duration_secs(s.project())
+                  let pos = s.pos_secs.get()
+                  let ratio = if dur > 0.001 { mujica_midi::clamp_f(pos / dur, 0.0, 1.0) } else { 0.0 }
+                  let pad = 6.0
+                  let span = if cw > pad * 2.0 { cw - pad * 2.0 } else { cw }
+                  let rail_y = ch * 0.5 - 2.0
+                  let fill_w = span * ratio
+                  let thumb_x = pad + fill_w
+                  let out : Array[paint::Rect] = []
+                  out.push(paint::rect(pad, rail_y, span, 4.0, color=0x222938FFL, corners=(2.0, 2.0, 2.0, 2.0)))
+                  if fill_w > 0.5 {
+                    out.push(paint::rect(pad, rail_y, fill_w, 4.0, color=c_accent, corners=(2.0, 2.0, 2.0, 2.0)))
+                  }
+                  out.push(paint::rect(thumb_x - 6.0, ch * 0.5 - 6.0, 12.0, 12.0, color=mujica_midi::with_alpha(c_accent, 0.28), corners=(6.0, 6.0, 6.0, 6.0)))
+                  out.push(paint::rect(thumb_x - 4.5, ch * 0.5 - 4.5, 9.0, 9.0, color=0xF8FAFCFFL, corners=(4.5, 4.5, 4.5, 4.5)))
+                  out
+                }))
+                let _ = track.on_drag(fn(d : view::Drag) -> Unit {
+                  let (cw, _) = track.laid_size()
+                  if cw < 12.0 { return }
+                  match d.kind {
+                    view::DragIs::Down | view::DragIs::Moved => {
+                      let pad = 6.0
+                      let span = if cw > pad * 2.0 { cw - pad * 2.0 } else { cw }
+                      let ratio = mujica_midi::clamp_f((d.x - pad) / span, 0.0, 1.0)
+                      let dur = mujica_midi::project_duration_secs(s.project_untracked())
+                      s.seek_to_secs(ratio * dur)
+                    }
+                    _ => ()
+                  }
+                })
+              })
+
+              let _ = <ui::Box in={bar} width={38.0} rigid>
+                <ui::Text
+                  text_by={fn() { format_mm_ss(mujica_midi::project_duration_secs(s.project())) }}
+                  size={10.5}
+                  weight={500}
+                  color={c_text_dim}
+                />
+              </ui::Box>
+            }}
+          />
+          daw_hsep(timeline_wrap)
+        }}
+      />
+
+      let _ = <ui::Box
+        in={perform_col}
+        grow={1.0}
+        fill
+        clip
+        bg={0x020308FFL}
+        ref_view={fn(stage_root : view::View) -> Unit {
+          let make_params = fn() -> mujica_stage::StageRenderParams {
+            let proj = s.project()
+            let _ = s.live_ver.get()
+            let pos = s.pos_secs.get()
+            mujica_stage::StageRenderParams::{
+              project: proj,
+              theme: mujica_midi::theme_from_index(s.theme_idx.get()),
+              aspect: mujica_midi::aspect_from_index(s.aspect_idx.get()),
+              enforce_aspect: false,
+              color_mode: mujica_midi::VisualColorMode::ByHand,
+              pos_secs: pos,
+              bloom: s.bloom_level.get(),
+              glow: s.glow_level.get(),
+              particles: s.particles_level.get(),
+              particle_style: mujica_stage::particle_style_from_index(s.particle_style_idx.get()),
+              lookahead_secs: 3.0,
+              show_sustain_wash: s.show_sustain_wash.get(),
+              live_notes: s.live_notes,
+              live_sustain: s.live_sustain.get(),
+              is_recording: s.recording.get(),
+              is_playing: s.playing.get(),
+              now_secs: if s.frame_clock > 0.01 { s.frame_clock } else { pos },
             }
           }
-        })
-      })
+          let stage_size = fn(v : view::View) -> (Double, Double) {
+            match v.laid_size_told() {
+              Some(sz) => sz
+              None => v.laid_size()
+            }
+          }
+
+          // Primary path: 4-Pass Portable HDR GPU Cinema Stage (identical on WebGL2/WebGPU + macOS Metal / Windows HLSL / Linux GLES3).
+          // Compiles lazily on the first visible frame so the host canvas/GPU backend is initialized; falls back seamlessly
+          // to the 2D geometry stage on headless/software hosts where shaders are unavailable.
+          let gpu_ready = mujica_stage::mount_gpu_stage(
+            stage_root,
+            fn() { s.main_view.get() == 1 },
+            make_params,
+          )
+
+          // Fallback Pass 1: 2D Backdrop (shown only while GPU shaders are not active)
+          let _ = stage_root.box(fn(bg_v : view::View) -> Unit {
+            let _ = bg_v.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+            let _ = bg_v.rects(view::Live::By(fn() {
+              if gpu_ready.get() { return [] }
+              let (cw, ch) = stage_size(bg_v)
+              mujica_stage::build_stage_backdrop_rects(cw, ch, make_params())
+            }))
+          })
+
+          // Interactive 88-key click + glissando overlay (canvas above the keybed ignores clicks so
+          // users never accidentally seek; playback scrubbing lives on the dedicated timeline bar above).
+          let _ = stage_root.box(fn(fg_cv : view::View) -> Unit {
+            let _ = fg_cv.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+            let _ = fg_cv.rects(view::Live::By(fn() {
+              if gpu_ready.get() { return [] }
+              let (cw, ch) = stage_size(fg_cv)
+              mujica_stage::build_stage_fg_rects(cw, ch, make_params())
+            }))
+            let _ = fg_cv.lines(view::Live::By(fn() {
+              if gpu_ready.get() { return [] }
+              let (cw, ch) = stage_size(fg_cv)
+              mujica_stage::build_stage_fg_lines(cw, ch, make_params())
+            }))
+            let _ = fg_cv.on_drag(fn(d : view::Drag) -> Unit {
+              let (cw, ch) = fg_cv.laid_size()
+              if cw < 10.0 || ch < 10.0 { return }
+              let aspect = mujica_midi::aspect_from_index(s.aspect_idx.untracked())
+              match d.kind {
+                view::DragIs::Down => {
+                  match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
+                    Some(pitch) => {
+                      s.dragging_keybed = true
+                      s.last_gliss_pitch = pitch
+                      s.press_live_key(pitch, 102)
+                    }
+                    None => {
+                      s.dragging_keybed = false
+                    }
+                  }
+                }
+                view::DragIs::Moved => {
+                  if s.dragging_keybed {
+                    match mujica_stage::hit_test_stage_keyboard(d.x, d.y, cw, ch, aspect, false) {
+                      Some(pitch) => {
+                        if pitch != s.last_gliss_pitch {
+                          if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
+                          s.last_gliss_pitch = pitch
+                          s.press_live_key(pitch, 98)
+                        }
+                      }
+                      None => ()
+                    }
+                  }
+                }
+                view::DragIs::Up | view::DragIs::Off => {
+                  if s.last_gliss_pitch >= 0 { s.release_live_key(s.last_gliss_pitch) }
+                  s.last_gliss_pitch = -1
+                  s.dragging_keybed = false
+                }
+              }
+            })
+          })
+        }}
+      />
     }}
   />
 }

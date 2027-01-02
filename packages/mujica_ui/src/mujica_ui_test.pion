@@ -619,4 +619,69 @@ test "daw_autosave_dirty_on_live_preview_and_track_volume" {
   worker.close()
 }
 
+test "daw_perform_canvas_click_does_not_seek_and_timeline_scrubs" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let base = default_config()
+  let cfg = StudioConfig::{
+    initial_demo: base.initial_demo,
+    initial_theme: base.initial_theme,
+    initial_main_view: 1,
+    initial_editor_tab: base.initial_editor_tab,
+    initial_pos_secs: 0.0,
+    initial_inspector_open: false,
+    initial_library_open: false,
+    initial_editor_open: false,
+    initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: false,
+    demo_vst_slot0: "",
+    is_web: true,
+  }
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker, config=cfg)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // Dedicated Perform Timeline scrub bar exists and displays 00:00 at t=0
+  debug_assert(t.query(view::Role::Slider, label="Perform Timeline").is_some(), "Perform Timeline slider must be mounted")
+  debug_assert(t.find("00:00:00.00").is_some(), "Transport LCD must start at 00:00:00.00")
+
+  // Clicking and dragging on the falling-notes waterfall canvas must NOT seek playback position
+  t.tap(720.0, 320.0)
+  t.frame(ms=16.0)
+  debug_assert(t.find("00:00:00.00").is_some(), "Clicking Perform waterfall canvas must not seek")
+  t.drag(480.0, 300.0, 960.0, 300.0, steps=6)
+  t.frame(ms=16.0)
+  debug_assert(t.find("00:00:00.00").is_some(), "Dragging Perform waterfall canvas must not seek")
+
+  // Clicking the dedicated Perform Timeline slider seeks away from 00:00:00.00
+  t.click(view::Role::Slider, label="Perform Timeline")
+  t.frame(ms=16.0)
+  debug_assert(t.find("00:00:00.00").is_none(), "Clicking Perform Timeline slider must seek playback position")
+
+  // Rewind to 0, start Play, verify display-vsync playback advances cleanly, then Pause
+  t.click(view::Role::Button, label="<<")
+  t.frame(ms=16.0)
+  debug_assert(t.find("00:00:00.00").is_some(), "Rewind must return transport to 00:00:00.00")
+
+  t.click(view::Role::Button, label="Play")
+  let mut f = 0
+  while f < 75 {
+    t.frame(ms=16.0)
+    f += 1
+  }
+  debug_assert(t.find("00:00:01.").is_some(), "Vsync playback for ~1.2s must advance transport past 1s")
+  t.click(view::Role::Button, label="Pause")
+  t.frame(ms=16.0)
+  debug_assert(t.query(view::Role::Button, label="Play").is_some(), "Pause button must switch back to Play")
+
+  worker.close()
+  t.dispose()
+}
+
 
