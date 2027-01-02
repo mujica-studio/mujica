@@ -488,8 +488,10 @@ pub fn build_perform_area(parent : view::View, s : DawState) -> Unit {
                 }
                 None => {
                   s.dragging_keybed = false
-                  let dur = mujica_midi::project_duration_secs(s.project_untracked())
-                  s.pos_secs.set(mujica_midi::clamp_f(d.x / cw, 0.0, 1.0) * dur)
+                  if !s.player_mode.untracked() {
+                    let dur = mujica_midi::project_duration_secs(s.project_untracked())
+                    s.pos_secs.set(mujica_midi::clamp_f(d.x / cw, 0.0, 1.0) * dur)
+                  }
                 }
               }
             }

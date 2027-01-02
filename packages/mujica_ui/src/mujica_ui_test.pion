@@ -619,4 +619,47 @@ test "daw_autosave_dirty_on_live_preview_and_track_volume" {
   worker.close()
 }
 
+test "daw_phase2_ab_loop_and_live_vfx" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let s = DawState::new(default_config(), worker)
+
+  // 1. A-B loop sets A, B (swapping if B < A), enables loop, and wraps playback cleanly at B -> A
+  debug_assert(s.handle_studio_cmd("LOOP_A:4.0"), "LOOP_A handled")
+  debug_assert((s.loop_a_secs.untracked() - 4.0).abs() < 0.001, "loop A set to 4.0")
+  debug_assert(s.handle_studio_cmd("LOOP_B:2.0"), "LOOP_B with B < A swaps")
+  debug_assert((s.loop_a_secs.untracked() - 2.0).abs() < 0.001, "swapped A = 2.0")
+  debug_assert((s.loop_b_secs.untracked() - 4.0).abs() < 0.001, "swapped B = 4.0")
+  debug_assert(s.loop_enabled.untracked(), "A-B loop activates loop_enabled")
+
+  // Starting PLAY outside [A, B] jumps to A and wraps cleanly when passing B
+  s.pos_secs.set(0.0)
+  debug_assert(s.handle_studio_cmd("PLAY"), "PLAY handled")
+  debug_assert((s.pos_secs.untracked() - 2.0).abs() < 0.001, "PLAY starts at A when outside [A,B]")
+  s.pos_secs.set(3.95)
+  s.step_frame(0.1)
+  debug_assert((s.pos_secs.untracked() - 2.0).abs() < 0.001, "step_frame wraps B -> A")
+
+  // Clear A-B loop
+  debug_assert(s.handle_studio_cmd("LOOP_AB_CLEAR"), "LOOP_AB_CLEAR handled")
+  debug_assert(s.loop_a_secs.untracked() < 0.0, "loop A cleared")
+  debug_assert(s.loop_b_secs.untracked() < 0.0, "loop B cleared")
+
+  // 2. Low-latency multi-touch Free Play VFX bridge holds note until released
+  debug_assert(s.handle_studio_cmd("LIVE_VFX_ON:60:110"), "LIVE_VFX_ON handled")
+  debug_assert(s.handle_studio_cmd("LIVE_VFX_ON:64:95"), "chord second key LIVE_VFX_ON handled")
+  debug_assert(s.live_notes.length() == 2, "two simultaneous held live notes")
+  debug_assert(s.live_notes[0].released_secs >= 1.0e8, "held note stays active")
+  s.step_frame(0.25)
+  debug_assert(s.handle_studio_cmd("LIVE_VFX_OFF:60"), "LIVE_VFX_OFF releases C4")
+  debug_assert(s.live_notes[0].released_secs < 1.0e8, "C4 released_secs updated")
+  debug_assert(s.live_notes[1].released_secs >= 1.0e8, "E4 still held independently")
+  debug_assert(s.handle_studio_cmd("LIVE_VFX_SUS:1"), "sustain on handled")
+  debug_assert(s.live_sustain.untracked(), "live_sustain set true")
+  debug_assert(s.handle_studio_cmd("LIVE_VFX_SUS:0"), "sustain off handled")
+  debug_assert(!s.live_sustain.untracked(), "live_sustain set false")
+
+  worker.close()
+}
+
+
 

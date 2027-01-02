@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import worker from "../src/index.js";
 import { BUILTIN_PIECES } from "../src/builtins.js";
 import { renderOgPng } from "../src/og-png.js";
@@ -12,6 +15,7 @@ import {
   parseMidiToProject,
   renderMiniWaterfallSvg,
 } from "../../web/projects_store.mjs";
+import { buildKeyLayout, hitTestLayout } from "../../web/mobile_keyboard.mjs";
 
 function makeMockKv() {
   const store = new Map();
@@ -362,4 +366,56 @@ test("ProjectStore CRUD, sync reservation fields, MIDI round-trip, and mini-wate
   await store.deleteProject(dup.id);
   assert.equal((await store.listProjects()).length, 2);
 });
+
+test("Phase 2 Mobile Stage SSR, PWA manifest, and multi-touch keyboard geometry", async () => {
+  const env = makeEnv();
+  const WEB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../web");
+
+  // 1. `/p/:slug` renders unified studio_shell + mobile_keyboard + iOS PWA meta tags without dead A320U.sf2 fetch
+  const builtinSlug = BUILTIN_PIECES[0].slug;
+  const pieceRes = await worker.fetch(new Request(`https://mujica.studio/p/${builtinSlug}`), env);
+  assert.equal(pieceRes.status, 200);
+  const pieceHtml = await pieceRes.text();
+  assert.ok(pieceHtml.includes('href="/studio_shell.mjs"'));
+  assert.ok(pieceHtml.includes('href="/mobile_keyboard.mjs"'));
+  assert.ok(pieceHtml.includes('hostMode: "piece"'));
+  assert.ok(pieceHtml.includes('apple-mobile-web-app-capable'));
+  assert.ok(pieceHtml.includes('viewport-fit=cover'));
+  assert.ok(pieceHtml.includes('id="info-drawer"'));
+  assert.ok(!pieceHtml.includes('fetch("/A320U.sf2")'));
+
+  // 2. `/gallery` includes iOS PWA meta tags and Free Play CTA
+  const galleryRes = await worker.fetch(new Request("https://mujica.studio/gallery"), env);
+  const galleryHtml = await galleryRes.text();
+  assert.equal(galleryRes.status, 200);
+  assert.ok(galleryHtml.includes('apple-mobile-web-app-capable'));
+  assert.ok(galleryHtml.includes('href="/studio?stage=1&amp;play=1"'));
+
+  // 3. `manifest.webmanifest` declares standalone PWA with any orientation
+  const manifest = JSON.parse(readFileSync(resolve(WEB_DIR, "manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.orientation, "any");
+
+  // 4. Multi-touch keyboard geometry: 88-key full range (52 white + 36 black) & 2-octave hit testing
+  const full88 = buildKeyLayout("88", 21);
+  assert.equal(full88.whiteKeys.length, 52);
+  assert.equal(full88.blackKeys.length, 36);
+  assert.equal(full88.minPitch, 21);
+  assert.equal(full88.maxPitch, 108);
+
+  const twoOct = buildKeyLayout("2oct", 60);
+  assert.equal(twoOct.whiteKeys.length, 14);
+  assert.equal(twoOct.whiteKeys[0].pitch, 60); // C4
+  assert.equal(twoOct.blackKeys.every((bk) => bk.pitch < twoOct.whiteKeys[13].pitch), true);
+
+  // Upper 61% on C#4 center hits black key (61); lower 38% at same X hits white key (60 or 62)
+  const cs4 = twoOct.blackKeys.find((b) => b.pitch === 61);
+  assert.ok(cs4);
+  const hitBlack = hitTestLayout(twoOct, cs4.leftFrac + cs4.widthFrac * 0.5, 0.35);
+  assert.equal(hitBlack.pitch, 61);
+  const hitWhiteLower = hitTestLayout(twoOct, cs4.leftFrac + cs4.widthFrac * 0.1, 0.85);
+  assert.equal(hitWhiteLower.pitch, 60);
+  assert.ok(hitWhiteLower.vel > hitTestLayout(twoOct, 0.02, 0.1).vel);
+});
+
 

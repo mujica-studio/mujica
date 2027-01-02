@@ -2,6 +2,10 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mujica Studio">
 <script>
 if (location.hash && location.hash.indexOf("#share=") === 0) {
   var p = location.pathname;
@@ -39,6 +43,7 @@ if (location.hash && location.hash.indexOf("#share=") === 0) {
       </div>
     </div>
     <div class="mj-nav-actions">
+      <a class="mj-btn mj-nav-play" href="/studio?stage=1&amp;play=1" data-nav-play>🎹 自由弹奏</a>
       <button type="button" class="mj-btn" data-nav-import>导入 MIDI</button>
       <button type="button" class="mj-btn primary" data-nav-new>+ 新建项目</button>
     </div>
@@ -56,6 +61,7 @@ if (location.hash && location.hash.indexOf("#share=") === 0) {
         <p class="mj-section-sub">保存在本地浏览器（IndexedDB），支持拖入或导出 <code>.mid</code> / <code>.mujica.json</code></p>
       </div>
       <div class="mj-quick-strip" id="mj-quick-strip" style="display:none;">
+        <a class="mj-btn sm" href="/studio?stage=1&amp;play=1" data-nav-play>🎹 自由弹奏</a>
         <button type="button" class="mj-btn sm" data-open-templates>内置模板</button>
         <button type="button" class="mj-btn sm" data-nav-import>↑ 导入文件</button>
         <button type="button" class="mj-btn primary sm" data-nav-new>+ 新建空白</button>
