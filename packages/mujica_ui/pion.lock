@@ -60,8 +60,8 @@ subdir = ""
 [[package]]
 name = "mujica_stage"
 git = "https://github.com/mujica-studio/stage.git"
-ref = "rev:79deae0f2cd05d0c9282241e5b964487b4ece404"
-rev = "79deae0f2cd05d0c9282241e5b964487b4ece404"
+ref = "rev:ff571d5481a95d61a3d311ca0851d6ad152da588"
+rev = "ff571d5481a95d61a3d311ca0851d6ad152da588"
 subdir = ""
 
 [[package]]
