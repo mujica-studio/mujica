@@ -139,6 +139,7 @@ pub struct DawState {
 
   // Perform stage visual settings
   pub theme_idx : signals::Signal[Int]
+  pub particle_style_idx : signals::Signal[Int]
   pub aspect_idx : signals::Signal[Int]
   pub bloom_level : signals::Signal[Double]
   pub glow_level : signals::Signal[Double]
@@ -318,6 +319,7 @@ pub fn DawState::new(
     score_key_sig: signals::signal(if config.initial_demo == 0 { 1 } else if config.initial_demo == 1 { 2 } else { 0 }),
     score_musicxml_bytes: signals::signal(0),
     theme_idx: signals::signal(mujica_midi::theme_index(config.initial_theme)),
+    particle_style_idx: signals::signal(0),
     aspect_idx: signals::signal(0),
     bloom_level: signals::signal(0.95),
     glow_level: signals::signal(1.0),
@@ -1901,6 +1903,22 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
         i += 1
       }
       self.meter_ver.set(self.meter_ver.untracked() + 1)
+    }
+  }
+
+  if !self.playing.untracked() && self.main_view.untracked() == 1 {
+    let mut live_active = false
+    let mut li = 0
+    while li < self.live_notes.length() {
+      let ln = self.live_notes[li]
+      if ln.released_secs >= 1.0e8 || self.frame_clock < ln.released_secs + 3.9 {
+        live_active = true
+        break
+      }
+      li = li + 1
+    }
+    if live_active {
+      self.live_ver.set(self.live_ver.untracked() + 1)
     }
   }
 

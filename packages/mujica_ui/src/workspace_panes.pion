@@ -59,12 +59,18 @@ pub fn build_pane_header(parent : view::View, s : DawState) -> Unit {
         }} />
       }} />
 
-      // Perform theme pills when Perform view is active
+      // Perform theme & GPU particle FX style pills when Perform view is active
       let _ = <ui::Row in={hdr} gap={4.0} align={.Middle} shown_by={fn() { s.main_view.get() == 1 }} rigid ref_view={fn(p : view::View) {
         daw_btn(p, "Obsidian", fn() { s.theme_idx.set(0) }, active_by=fn() { s.theme_idx.get() == 0 }, height=20.0, pad_x=7.0)
         daw_btn(p, "Concert", fn() { s.theme_idx.set(1) }, active_by=fn() { s.theme_idx.get() == 1 }, height=20.0, pad_x=7.0)
         daw_btn(p, "Ember", fn() { s.theme_idx.set(2) }, active_by=fn() { s.theme_idx.get() == 2 }, height=20.0, pad_x=7.0)
         daw_btn(p, "Aurora", fn() { s.theme_idx.set(3) }, active_by=fn() { s.theme_idx.get() == 3 }, height=20.0, pad_x=7.0)
+        daw_vsep(p, h=13.0)
+        daw_btn(p, "Smoke", fn() { s.particle_style_idx.set(0) }, active_by=fn() { s.particle_style_idx.get() == 0 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Cloud", fn() { s.particle_style_idx.set(1) }, active_by=fn() { s.particle_style_idx.get() == 1 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Sparks", fn() { s.particle_style_idx.set(2) }, active_by=fn() { s.particle_style_idx.get() == 2 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Silk", fn() { s.particle_style_idx.set(3) }, active_by=fn() { s.particle_style_idx.get() == 3 }, height=20.0, pad_x=7.0)
+        daw_btn(p, "Bokeh", fn() { s.particle_style_idx.set(4) }, active_by=fn() { s.particle_style_idx.get() == 4 }, height=20.0, pad_x=7.0)
       }} />
 
       let _ = <ui::Box in={hdr} grow={1.0} />
@@ -89,11 +95,11 @@ pub fn build_pane_header(parent : view::View, s : DawState) -> Unit {
   />
 }
 
-/// Top Tracks Arrangement Area: 214px Track Headers aligned 1:1 with `54px` GPU Tracks lanes.
+/// Top Tracks Arrangement Area: 236px Track Headers aligned 1:1 with `54px` GPU Tracks lanes.
 pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
   let _ = <ui::Row in={parent} grow={1.0} shown_by={fn() { s.main_view.get() == 0 }} bg={c_lane} clip>
-    // Left 214px Track Headers column
-    <ui::Col width={214.0} bg={c_head} clip rigid>
+    // Left 236px Track Headers column (fits full track names + instrument pills without truncation)
+    <ui::Col width={236.0} bg={c_head} clip rigid>
       // Header top bar aligned with Tracks ruler (26px)
       <ui::Row height={mujica_stage::tracks_ruler_h} pad_x={8.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(p : view::View) {
         let _ = <ui::Text in={p} text="TRACKS" size={9.5} weight={700} color={c_text_dim} />
@@ -184,8 +190,8 @@ pub fn build_tracks_area(parent : view::View, s : DawState) -> Unit {
                 <ui::Box grow={1.0} />
                 <ui::Box
                   height={16.0}
-                  width={76.0}
-                  pad_x={5.0}
+                  width={90.0}
+                  pad_x={6.0}
                   align={.Middle}
                   radius={2.0}
                   clip
@@ -421,6 +427,7 @@ pub fn build_perform_area(parent : view::View, s : DawState) -> Unit {
           bloom: s.bloom_level.get(),
           glow: s.glow_level.get(),
           particles: s.particles_level.get(),
+          particle_style: mujica_stage::particle_style_from_index(s.particle_style_idx.get()),
           lookahead_secs: 3.0,
           show_sustain_wash: s.show_sustain_wash.get(),
           live_notes: s.live_notes,
@@ -436,146 +443,35 @@ pub fn build_perform_area(parent : view::View, s : DawState) -> Unit {
         }
       }
 
-      // Pass 1: Deep Concert Hall Velvet Backdrop, Edge Vignette & Smooth Horizon Glow
+      // Primary path: 4-Pass Portable HDR GPU Cinema Stage (identical on WebGL2/WebGPU + macOS Metal / Windows HLSL / Linux GLES3).
+      // Compiles lazily on the first visible frame so the host canvas/GPU backend is initialized; falls back seamlessly
+      // to the 2D geometry stage on headless/software hosts where shaders are unavailable.
+      let gpu_ready = mujica_stage::mount_gpu_stage(
+        stage_root,
+        fn() { s.main_view.get() == 1 },
+        make_params,
+      )
+
+      // Fallback Pass 1: 2D Backdrop (shown only while GPU shaders are not active)
       let _ = stage_root.box(fn(bg_v : view::View) -> Unit {
         let _ = bg_v.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
         let _ = bg_v.rects(view::Live::By(fn() {
+          if gpu_ready.get() { return [] }
           let (cw, ch) = stage_size(bg_v)
           mujica_stage::build_stage_backdrop_rects(cw, ch, make_params())
         }))
       })
 
-      // Pass 2: Wide GPU Gaussian Bloom — 2-tile seamless split (Left [0..w/2] + Right [w/2..w])
-      // so offscreen FBO width (w/2 + 2*margin) NEVER hits the framebuffer width cap even at 2x/3x Retina!
-      let wide_lens_cfg = fn() -> paint::ContentLens {
-        let bk = mujica_midi::clamp_f(s.bloom_level.get(), 0.0, 1.6)
-        let gk = mujica_midi::clamp_f(s.glow_level.get(), 0.0, 1.6)
-        let active_a = if bk > 0.02 || gk > 0.02 { 0.98 } else { 0.0 }
-        paint::ContentLens::{
-          blur: 24.0 * mujica_midi::clamp_f(bk, 0.35, 1.45),
-          refraction: 0.0,
-          bezel: 0.0,
-          alpha: active_a,
-        }
-      }
-      // Wide Tile Left [0 .. half_w]  (over_at tuple order is (left, top, right, bottom)!)
-      let _ = stage_root.box(fn(wl : view::View) -> Unit {
-        let _ = wl.over_at(view::Live::By(fn() {
-          let (cw, _) = stage_size(stage_root)
-          let half = (cw * 0.5).floor()
-          (Some(0.0), Some(0.0), Some(cw - half), Some(0.0))
-        }))
-        let _ = wl.content_lens(view::Live::By(wide_lens_cfg))
-        let _ = wl.box(fn(wcv : view::View) -> Unit {
-          let _ = wcv.over_at(view::Live::By(fn() {
-            let (cw, _) = stage_size(stage_root)
-            let half = (cw * 0.5).floor()
-            (Some(0.0), Some(0.0), Some(-(cw - half)), Some(0.0))
-          }))
-          let _ = wcv.shapes(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_wide_bloom_shapes(cw, ch, make_params())
-          }))
-          let _ = wcv.rects(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_wide_bloom_rects(cw, ch, make_params())
-          }))
-        })
-      })
-      // Wide Tile Right [half_w .. w]
-      let _ = stage_root.box(fn(wr : view::View) -> Unit {
-        let _ = wr.over_at(view::Live::By(fn() {
-          let (cw, _) = stage_size(stage_root)
-          let half = (cw * 0.5).floor()
-          (Some(half), Some(0.0), Some(0.0), Some(0.0))
-        }))
-        let _ = wr.content_lens(view::Live::By(wide_lens_cfg))
-        let _ = wr.box(fn(wcv : view::View) -> Unit {
-          let _ = wcv.over_at(view::Live::By(fn() {
-            let (cw, _) = stage_size(stage_root)
-            let half = (cw * 0.5).floor()
-            (Some(-half), Some(0.0), Some(0.0), Some(0.0))
-          }))
-          let _ = wcv.shapes(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_wide_bloom_shapes(cw, ch, make_params())
-          }))
-          let _ = wcv.rects(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_wide_bloom_rects(cw, ch, make_params())
-          }))
-        })
-      })
-
-      // Pass 3: Tight HDR GPU Gaussian Bloom — 2-tile seamless split
-      let tight_lens_cfg = fn() -> paint::ContentLens {
-        let bk = mujica_midi::clamp_f(s.bloom_level.get(), 0.0, 1.6)
-        let gk = mujica_midi::clamp_f(s.glow_level.get(), 0.0, 1.6)
-        let active_a = if bk > 0.02 || gk > 0.02 { 1.0 } else { 0.0 }
-        paint::ContentLens::{
-          blur: 9.0 * mujica_midi::clamp_f(bk, 0.35, 1.45),
-          refraction: 0.0,
-          bezel: 0.0,
-          alpha: active_a,
-        }
-      }
-      // Tight Tile Left [0 .. half_w]
-      let _ = stage_root.box(fn(tl : view::View) -> Unit {
-        let _ = tl.over_at(view::Live::By(fn() {
-          let (cw, _) = stage_size(stage_root)
-          let half = (cw * 0.5).floor()
-          (Some(0.0), Some(0.0), Some(cw - half), Some(0.0))
-        }))
-        let _ = tl.content_lens(view::Live::By(tight_lens_cfg))
-        let _ = tl.box(fn(tcv : view::View) -> Unit {
-          let _ = tcv.over_at(view::Live::By(fn() {
-            let (cw, _) = stage_size(stage_root)
-            let half = (cw * 0.5).floor()
-            (Some(0.0), Some(0.0), Some(-(cw - half)), Some(0.0))
-          }))
-          let _ = tcv.rects(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_tight_bloom_rects(cw, ch, make_params())
-          }))
-          let _ = tcv.lines(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_tight_bloom_lines(cw, ch, make_params())
-          }))
-        })
-      })
-      // Tight Tile Right [half_w .. w]
-      let _ = stage_root.box(fn(tr : view::View) -> Unit {
-        let _ = tr.over_at(view::Live::By(fn() {
-          let (cw, _) = stage_size(stage_root)
-          let half = (cw * 0.5).floor()
-          (Some(half), Some(0.0), Some(0.0), Some(0.0))
-        }))
-        let _ = tr.content_lens(view::Live::By(tight_lens_cfg))
-        let _ = tr.box(fn(tcv : view::View) -> Unit {
-          let _ = tcv.over_at(view::Live::By(fn() {
-            let (cw, _) = stage_size(stage_root)
-            let half = (cw * 0.5).floor()
-            (Some(-half), Some(0.0), Some(0.0), Some(0.0))
-          }))
-          let _ = tcv.rects(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_tight_bloom_rects(cw, ch, make_params())
-          }))
-          let _ = tcv.lines(view::Live::By(fn() {
-            let (cw, ch) = stage_size(stage_root)
-            mujica_stage::build_stage_tight_bloom_lines(cw, ch, make_params())
-          }))
-        })
-      })
-
-      // Pass 4: Crisp HDR Foreground, 3D Neon-Crystal Notes, Comet Sparks, Bokeh Rings & 3D Steinway Keyboard
+      // Interactive pointer / 88-key click + glissando / playhead scrub overlay (plus 2D fallback geometry when !gpu_ready)
       let _ = stage_root.box(fn(fg_cv : view::View) -> Unit {
         let _ = fg_cv.over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
         let _ = fg_cv.rects(view::Live::By(fn() {
+          if gpu_ready.get() { return [] }
           let (cw, ch) = stage_size(fg_cv)
           mujica_stage::build_stage_fg_rects(cw, ch, make_params())
         }))
         let _ = fg_cv.lines(view::Live::By(fn() {
+          if gpu_ready.get() { return [] }
           let (cw, ch) = stage_size(fg_cv)
           mujica_stage::build_stage_fg_lines(cw, ch, make_params())
         }))
