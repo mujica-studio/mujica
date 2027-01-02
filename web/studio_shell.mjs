@@ -598,10 +598,11 @@ export function attachStudioShell({ showToast, synth, hostMode = "studio", piece
     }
     hud.classList.remove("faded");
     const sheetOpen = sheetEl.classList.contains("open");
-    if (stagePlaying && !pointerInsideHud && !scrubbing && !sheetOpen && !mobileKeyboard.isOpen()) {
-      const delay = isLandscapeMobile() ? 1800 : 3000;
+    const awaitingLoopB = stageLoopA >= 0 && stageLoopB < 0;
+    if (stagePlaying && !pointerInsideHud && !scrubbing && !sheetOpen && !mobileKeyboard.isOpen() && !awaitingLoopB) {
+      const delay = isLandscapeMobile() ? 2400 : 4000;
       fadeTimer = setTimeout(() => {
-        if (stageActive && stagePlaying && !pointerInsideHud && !scrubbing && !sheetEl.classList.contains("open") && !mobileKeyboard.isOpen()) {
+        if (stageActive && stagePlaying && !pointerInsideHud && !scrubbing && !sheetEl.classList.contains("open") && !mobileKeyboard.isOpen() && !(stageLoopA >= 0 && stageLoopB < 0)) {
           hud.classList.add("faded");
         }
       }, delay);
@@ -614,6 +615,10 @@ export function attachStudioShell({ showToast, synth, hostMode = "studio", piece
       hud.classList.remove("faded");
       clearTimeout(fadeTimer);
     });
+    panel.addEventListener("pointerdown", () => {
+      hud.classList.remove("faded");
+      scheduleFade();
+    }, { passive: true });
     panel.addEventListener("pointerleave", () => {
       pointerInsideHud = false;
       scheduleFade();

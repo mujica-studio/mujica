@@ -13,6 +13,8 @@
 //   1px Hairline
 //   Status Bar (24px)
 
+import "hostapi"
+import "signals"
 import "ui"
 import "view"
 import "mujica_midi"
@@ -40,10 +42,43 @@ pub fn build_view(
     s.handle_studio_cmd(payload)
   })
 
-  // 60Hz deterministic frame loop for playback scheduling, meter decay, and live trails
-  let _ = root.while_active_every(16.0, fn() -> Unit {
-    s.step_frame(0.016)
+  // Display-vsync frame loop (requestAnimationFrame / native vsync) driven by monotonic wall clock.
+  // Registered before `build_perform_area` so `pos_secs` advances first and GPU stage shaders render
+  // the exact same frame in 1:1 lockstep without fixed-timer phase jitter.
+  let mut was_pumping = false
+  let mut last_frame_ms = -1.0
+  let frame_hook_id = ui::on_before_frame(fn() -> Unit {
+    let active_now = signals::untracked(fn() { s.needs_frame_pump() })
+    if active_now {
+      let now_ms = hostapi::now()
+      let dt = if !was_pumping || last_frame_ms < 0.0 || now_ms <= last_frame_ms {
+        0.0
+      } else {
+        let raw = (now_ms - last_frame_ms) / 1000.0
+        if raw > 0.05 { 0.05 } else { raw }
+      }
+      last_frame_ms = now_ms
+      was_pumping = true
+      if dt > 0.0 {
+        signals::untracked(fn() { s.step_frame(dt) })
+      }
+      if signals::untracked(fn() { s.needs_frame_pump() }) {
+        hostapi::request_frame_on()
+      } else {
+        was_pumping = false
+        last_frame_ms = -1.0
+      }
+    } else {
+      was_pumping = false
+      last_frame_ms = -1.0
+    }
   })
+  root.owns(fn() -> Unit {
+    ui::remove_before_frame(frame_hook_id)
+  })
+  if signals::untracked(fn() { s.needs_frame_pump() }) {
+    hostapi::request_frame_on()
+  }
 
   // Global DAW & musical-typing keyboard shortcuts
   let _ = root.on_key(fn(k : view::Key) -> Bool {
