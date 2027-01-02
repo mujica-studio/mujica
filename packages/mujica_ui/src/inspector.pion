@@ -36,7 +36,7 @@ pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
         if !s.is_web {
           daw_btn(p, "VST", fn() { s.library_tab.set(0) }, active_by=fn() { s.library_tab.get() == 0 }, accent_bg=c_inst_plugin_bg, accent_fg=c_inst_plugin, height=20.0, pad_x=8.0)
         }
-        let sf_tab_label = if s.is_web { "Piano / SF2" } else { "SF2" }
+        let sf_tab_label = if s.is_web { "Built-in" } else { "SF2" }
         daw_btn(p, sf_tab_label, fn() { s.library_tab.set(1) }, active_by=fn() { s.library_tab.get() == 1 }, accent_bg=c_inst_builtin_bg, accent_fg=c_inst_builtin, height=20.0, pad_x=8.0)
         daw_btn(p, "GM", fn() { s.library_tab.set(2) }, active_by=fn() { s.library_tab.get() == 2 }, height=20.0, pad_x=8.0)
       }} />
@@ -95,9 +95,9 @@ pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
               }} />
             </ui::Col>
 
-            // SoundFont2 list
+            // SoundFont2 / Built-in list
             <ui::Col gap={4.0} shown_by={fn() { s.library_tab.get() == 1 }}>
-              <ui::Text text="SOUNDFONT2 (.SF2) & BUILT-IN" size={9.0} weight={600} color={c_text_dim} />
+              <ui::Text text={if s.is_web { "BUILT-IN INSTRUMENTS" } else { "SOUNDFONT2 (.SF2) & BUILT-IN" }} size={9.0} weight={600} color={c_text_dim} />
               <ui::Col gap={4.0} ref_view={fn(list_p : view::View) {
                 let sfs = s.soundfonts_list
                 let mut i = 0

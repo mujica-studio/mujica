@@ -494,6 +494,7 @@ test "daw_web_mode_hides_vst_and_defaults_to_builtin_piano" {
   debug_assert(t.query(view::Role::Button, label="Rescan").is_none(), "Web hides native VST Rescan button")
   debug_assert(t.find("Steinway Model B (Piano in 162)").is_some(), "Built-in Piano in 162 listed first")
   debug_assert(t.find("Kontakt 8").is_none(), "Web does not list fake Kontakt 8 VST")
+  debug_assert(t.find("A320U (General MIDI)").is_none(), "Web does not list A320U SF2")
 
   worker.close()
   t.dispose()

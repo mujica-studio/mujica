@@ -217,10 +217,16 @@ pub fn DawState::new(
       mujica_synth::EnginePluginInfo::{ name: "Pianoteq 8", path: "C:/Program Files/Common Files/VST3/Pianoteq 8.vst3", format: "vst3" },
     ]
   }
-  let init_sfs : Array[mujica_synth::EngineSoundFontInfo] = [
-    mujica_synth::EngineSoundFontInfo::{ name: "Steinway Model B (Piano in 162)", path: "" },
-    mujica_synth::EngineSoundFontInfo::{ name: "A320U (General MIDI)", path: "A320U.sf2" },
-  ]
+  let init_sfs : Array[mujica_synth::EngineSoundFontInfo] = if config.is_web {
+    [
+      mujica_synth::EngineSoundFontInfo::{ name: "Steinway Model B (Piano in 162)", path: "" },
+    ]
+  } else {
+    [
+      mujica_synth::EngineSoundFontInfo::{ name: "Steinway Model B (Piano in 162)", path: "" },
+      mujica_synth::EngineSoundFontInfo::{ name: "A320U (General MIDI)", path: "A320U.sf2" },
+    ]
+  }
   let init_track_slot_ver : Array[signals::Signal[Int]] = []
   let mut tsi = 0
   while tsi < 6 {
@@ -1249,21 +1255,13 @@ pub fn DawState::load_soundfont_on_selected(self : DawState, name : String, path
   self.track_inst_is_vst[tid] = false
   self.library_ver.set(self.library_ver.untracked() + 1)
   if path == "" {
-    let mut ch = 0
-    let mut ti = 0
-    while ti < self.project_val.tracks.length() {
-      if self.project_val.tracks[ti].id == tid {
-        ch = self.project_val.tracks[ti].channel
-        break
-      }
-      ti += 1
-    }
-    let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(ch, 0, 0))
+    let next = mujica_midi::set_track_program(self.project_val, tid, 0, 0)
+    self.apply_edit(next, "Loaded \{name} on Track \{tid + 1}")
     let _ = self.worker.send(mujica_synth::Cmd::EngineLoadBuiltinPiano(tid))
   } else {
     let _ = self.worker.send(mujica_synth::Cmd::EngineLoadSoundfont(tid, path, 0, 0))
+    self.status_msg.set("Loaded \{name} on Track \{tid + 1}")
   }
-  self.status_msg.set("Loaded \{name} on Track \{tid + 1}")
 }
 
 pub fn DawState::load_gm_program_on_selected(self : DawState, program : Int) -> Unit {
