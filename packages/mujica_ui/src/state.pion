@@ -25,6 +25,7 @@ pub struct StudioConfig {
   pub initial_show_automation : Bool
   pub initial_show_markers : Bool
   pub demo_vst_slot0 : String      // optional demo badge (e.g. "Kontakt 8") for headless screenshots
+  pub is_web : Bool                // true in browser build (mujica_web): hides native-only VST UI & defaults to built-in piano
 }
 
 pub fn default_config() -> StudioConfig {
@@ -41,6 +42,15 @@ pub fn default_config() -> StudioConfig {
     initial_show_automation: false,
     initial_show_markers: true,
     demo_vst_slot0: "",
+    is_web: false,
+  }
+}
+
+fn default_inst_name(is_web : Bool, channel : Int, program : Int) -> String {
+  if is_web && channel != 9 && program == 0 {
+    "Steinway Model B"
+  } else {
+    mujica_midi::gm_program_name(channel, program)
   }
 }
 
@@ -64,6 +74,7 @@ pub struct DawState {
   pub split_pitch : signals::Signal[Int]
 
   // Layout panels (Logic Pro DAW structure)
+  pub is_web : Bool
   pub player_mode : signals::Signal[Bool]
   pub embed_mode : signals::Signal[Bool]
   pub library_open : signals::Signal[Bool]
@@ -183,11 +194,11 @@ pub fn DawState::new(
   let init_inst_vst : Array[Bool] = []
   let mut ti = 0
   while ti < demo.tracks.length() {
-    if ti == 0 && config.demo_vst_slot0 != "" {
+    if !config.is_web && ti == 0 && config.demo_vst_slot0 != "" {
       init_inst_names.push(config.demo_vst_slot0)
       init_inst_vst.push(true)
     } else {
-      init_inst_names.push(mujica_midi::gm_program_name(demo.tracks[ti].channel, demo.tracks[ti].program))
+      init_inst_names.push(default_inst_name(config.is_web, demo.tracks[ti].channel, demo.tracks[ti].program))
       init_inst_vst.push(false)
     }
     ti += 1
@@ -198,13 +209,17 @@ pub fn DawState::new(
     init_peaks.push(if pi == 0 && config.initial_pos_secs > 0.1 { 0.44 } else if pi == 1 && config.initial_pos_secs > 0.1 { 0.31 } else { 0.0 })
     pi += 1
   }
-  let init_plugins : Array[mujica_synth::EnginePluginInfo] = [
-    mujica_synth::EnginePluginInfo::{ name: "Kontakt 8", path: "C:/Program Files/Common Files/VST3/Kontakt 8.vst3", format: "vst3" },
-    mujica_synth::EnginePluginInfo::{ name: "Pianoteq 8", path: "C:/Program Files/Common Files/VST3/Pianoteq 8.vst3", format: "vst3" },
-  ]
+  let init_plugins : Array[mujica_synth::EnginePluginInfo] = if config.is_web {
+    []
+  } else {
+    [
+      mujica_synth::EnginePluginInfo::{ name: "Kontakt 8", path: "C:/Program Files/Common Files/VST3/Kontakt 8.vst3", format: "vst3" },
+      mujica_synth::EnginePluginInfo::{ name: "Pianoteq 8", path: "C:/Program Files/Common Files/VST3/Pianoteq 8.vst3", format: "vst3" },
+    ]
+  }
   let init_sfs : Array[mujica_synth::EngineSoundFontInfo] = [
+    mujica_synth::EngineSoundFontInfo::{ name: "Steinway Model B (Piano in 162)", path: "" },
     mujica_synth::EngineSoundFontInfo::{ name: "A320U (General MIDI)", path: "A320U.sf2" },
-    mujica_synth::EngineSoundFontInfo::{ name: "Built-in Acoustic Piano", path: "" },
   ]
   let init_track_slot_ver : Array[signals::Signal[Int]] = []
   let mut tsi = 0
@@ -238,6 +253,7 @@ pub fn DawState::new(
     pos_secs: signals::signal(config.initial_pos_secs),
     bpm_val: signals::signal(demo.bpm),
     split_pitch: signals::signal(demo.split_pitch),
+    is_web: config.is_web,
     player_mode: signals::signal(init_player),
     embed_mode: signals::signal(init_embed),
     library_open: signals::signal(if init_player { false } else { config.initial_library_open }),
@@ -246,7 +262,7 @@ pub fn DawState::new(
     editor_height: signals::signal(305.0),
     main_view: signals::signal(if init_player { 1 } else { config.initial_main_view }),
     editor_tab: signals::signal(config.initial_editor_tab),
-    library_tab: signals::signal(0),
+    library_tab: signals::signal(if config.is_web { 1 } else { 0 }),
     show_tempo_track: signals::signal(false),
     show_automation: signals::signal(config.initial_show_automation),
     automation_cc: signals::signal(mujica_midi::cc_volume),
@@ -444,7 +460,7 @@ pub fn DawState::ensure_track_inst_slots(self : DawState, count : Int) -> Unit {
     let idx = self.track_inst_names.length()
     let ch = if idx < proj.tracks.length() { proj.tracks[idx].channel } else { 0 }
     let prog = if idx < proj.tracks.length() { proj.tracks[idx].program } else { 0 }
-    self.track_inst_names.push(mujica_midi::gm_program_name(ch, prog))
+    self.track_inst_names.push(default_inst_name(self.is_web, ch, prog))
     self.track_inst_is_vst.push(false)
   }
 }
@@ -1126,6 +1142,10 @@ pub fn DawState::recount_active_plugins(self : DawState) -> Unit {
 }
 
 pub fn DawState::load_vst_on_selected(self : DawState, name : String, path : String) -> Unit {
+  if self.is_web {
+    self.status_msg.set("VST3/VST2 plugins require the Mujica Desktop app")
+    return
+  }
   let tid = self.selected_track_id.untracked()
   let slot_idx = mujica_midi::project_next_free_engine_slot(self.project_val)
   let next = mujica_midi::project_add_track_plugin(self.project_val, tid, name, path, "vst3", slot_idx)
@@ -1229,6 +1249,16 @@ pub fn DawState::load_soundfont_on_selected(self : DawState, name : String, path
   self.track_inst_is_vst[tid] = false
   self.library_ver.set(self.library_ver.untracked() + 1)
   if path == "" {
+    let mut ch = 0
+    let mut ti = 0
+    while ti < self.project_val.tracks.length() {
+      if self.project_val.tracks[ti].id == tid {
+        ch = self.project_val.tracks[ti].channel
+        break
+      }
+      ti += 1
+    }
+    let _ = self.worker.send(mujica_synth::Cmd::ProgramChange(ch, 0, 0))
     let _ = self.worker.send(mujica_synth::Cmd::EngineLoadBuiltinPiano(tid))
   } else {
     let _ = self.worker.send(mujica_synth::Cmd::EngineLoadSoundfont(tid, path, 0, 0))
@@ -1519,11 +1549,11 @@ pub fn DawState::load_imported_project(self : DawState, proj : mujica_midi::Proj
   let mut ti = 0
   while ti < proj.tracks.length() {
     let tr = proj.tracks[ti]
-    if tr.plugins.length() > 0 {
+    if !self.is_web && tr.plugins.length() > 0 {
       self.track_inst_names.push(tr.plugins[0].name)
       self.track_inst_is_vst.push(true)
     } else {
-      self.track_inst_names.push(mujica_midi::gm_program_name(tr.channel, tr.program))
+      self.track_inst_names.push(default_inst_name(self.is_web, tr.channel, tr.program))
       self.track_inst_is_vst.push(false)
     }
     ti += 1

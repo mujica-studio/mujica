@@ -40,7 +40,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-be
 </head><body>
 <canvas id="c"></canvas>
 <textarea id="ime"></textarea>
-<div id="boot"><img src="./logo.svg" alt="Mujica Studio" width="64" height="64"><span>Loading Mujica Studio v0.8.0 (Slate Dark DAW · Open/Save .mid/.mujica · Live WebMIDI · Stereo Bus · A320U.sf2)…</span></div>
+<div id="boot"><img src="./logo.svg" alt="Mujica Studio" width="64" height="64"><span>Loading Mujica Studio (Built-in Steinway Model B · Piano Studio · WebMIDI)…</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>Mujica Studio requires JavaScript, WebGL2, and Web Audio.</noscript>
 <script src="./host.js"></script>
@@ -258,7 +258,11 @@ if (window.__mbhost) {
   rt.bindExports(x);
   p.memoryMB = mb();
   window.__pionInstance = inst;
-  x.main ? x.main(0, 0n) : x._start?.();
+  const m0 = x.main || x._start;
+  if (m0) {
+    if (typeof hb.enter === "function") hb.enter(m0, 0, 0n);
+    else m0(0, 0n);
+  }
 })().catch(e => {
   window.__bootError = "" + (e?.stack || e);
   if (b) b.textContent = "Boot Error: " + (e?.message || e);

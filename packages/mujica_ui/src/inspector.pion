@@ -22,17 +22,22 @@ pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
       let _ = <ui::Row in={col} height={28.0} pad_x={10.0} align={.Middle} bg={c_chrome} rigid ref_view={fn(p : view::View) {
         let _ = <ui::Text in={p} text="LIBRARY" size={10.0} weight={700} color={c_text_sec} />
         let _ = <ui::Box in={p} grow={1.0} />
-        daw_icon_label_btn(p, Icon::Refresh, "Rescan", fn() {
-          let _ = s.worker.send(mujica_synth::Cmd::EngineScanPlugins)
-          s.status_msg.set("Scanning VST3 / VST2 / SoundFont2 libraries...")
-        }, height=20.0, pad_x=6.0, icon_size=11.0)
+        if !s.is_web {
+          daw_icon_label_btn(p, Icon::Refresh, "Rescan", fn() {
+            let _ = s.worker.send(mujica_synth::Cmd::EngineScanPlugins)
+            s.status_msg.set("Scanning VST3 / VST2 / SoundFont2 libraries...")
+          }, height=20.0, pad_x=6.0, icon_size=11.0)
+        }
       }} />
       daw_hsep(col)
 
-      // Category Tabs: VST | SF2 | GM
+      // Category Tabs: VST (Desktop only) | Piano / SF2 | GM
       let _ = <ui::Row in={col} height={28.0} pad_x={8.0} gap={4.0} align={.Middle} bg={c_panel} rigid ref_view={fn(p : view::View) {
-        daw_btn(p, "VST", fn() { s.library_tab.set(0) }, active_by=fn() { s.library_tab.get() == 0 }, accent_bg=c_inst_plugin_bg, accent_fg=c_inst_plugin, height=20.0, pad_x=8.0)
-        daw_btn(p, "SF2", fn() { s.library_tab.set(1) }, active_by=fn() { s.library_tab.get() == 1 }, accent_bg=c_inst_builtin_bg, accent_fg=c_inst_builtin, height=20.0, pad_x=8.0)
+        if !s.is_web {
+          daw_btn(p, "VST", fn() { s.library_tab.set(0) }, active_by=fn() { s.library_tab.get() == 0 }, accent_bg=c_inst_plugin_bg, accent_fg=c_inst_plugin, height=20.0, pad_x=8.0)
+        }
+        let sf_tab_label = if s.is_web { "Piano / SF2" } else { "SF2" }
+        daw_btn(p, sf_tab_label, fn() { s.library_tab.set(1) }, active_by=fn() { s.library_tab.get() == 1 }, accent_bg=c_inst_builtin_bg, accent_fg=c_inst_builtin, height=20.0, pad_x=8.0)
         daw_btn(p, "GM", fn() { s.library_tab.set(2) }, active_by=fn() { s.library_tab.get() == 2 }, height=20.0, pad_x=8.0)
       }} />
       daw_hsep(col)
@@ -55,8 +60,8 @@ pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
       let _ = <ui::Box in={col} grow={1.0} fill clip>
         <ui::Scroll>
           <ui::Col pad={8.0} gap={6.0}>
-            // VST3 / VST2 list
-            <ui::Col gap={4.0} shown_by={fn() { s.library_tab.get() == 0 }}>
+            // VST3 / VST2 list (Desktop only)
+            <ui::Col gap={4.0} shown_by={fn() { !s.is_web && s.library_tab.get() == 0 }}>
               <ui::Text text="VST3 / VST2 INSTRUMENTS" size={9.0} weight={600} color={c_text_dim} />
               <ui::Col gap={4.0} ref_view={fn(list_p : view::View) {
                 let plugs = s.plugins_list
@@ -116,7 +121,7 @@ pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
                       <ui::Box width={6.0} height={6.0} radius={3.0} bg={c_inst_builtin} rigid />
                       <ui::Text text={sf.name} size={11.0} weight={600} color={c_text} />
                     </ui::Row>
-                    <ui::Text text={if sf.path == "" { "Zero-latency built-in piano" } else { sf.path }} size={9.5} weight={400} color={c_text_dim} />
+                    <ui::Text text={if sf.path == "" { "Built-in HD Steinway B · Piano Studio" } else { sf.path }} size={9.5} weight={400} color={c_text_dim} />
                   </ui::Col>
                   i += 1
                 }
@@ -127,7 +132,7 @@ pub fn build_library_drawer(parent : view::View, s : DawState) -> Unit {
             <ui::Col gap={4.0} shown_by={fn() { s.library_tab.get() == 2 }}>
               <ui::Text text="GENERAL MIDI PATCHES" size={9.0} weight={600} color={c_text_dim} />
               <ui::Col gap={3.0} ref_view={fn(list_p : view::View) {
-                let programs : Array[Int] = [0, 1, 4, 6, 11, 19, 24, 32, 40, 48, 52, 56, 65, 73, 81, 89]
+                let programs : Array[Int] = [0, 1, 2, 3, 4, 6, 11, 19, 24, 32, 40, 48, 52, 56, 65, 73, 81, 89]
                 let mut i = 0
                 while i < programs.length() {
                   let prog = programs[i]
@@ -516,15 +521,19 @@ pub fn build_inspector_drawer(parent : view::View, s : DawState) -> Unit {
 
       daw_hsep(col)
 
-      // Track Section + Multi-Track VST3/VST2 Plugin Rack (v0.7.0)
+      // Track Section + Multi-Track VST3/VST2 Plugin Rack (Desktop) / Built-in Instrument (Web)
       let _ = <ui::Col in={col} pad_x={8.0} pad_y={7.0} gap={4.0} rigid ref_view={fn(p : view::View) {
         let _ = <ui::Row in={p} align={.Middle}>
-          <ui::Text text="TRACK · PLUGIN RACK" size={9.5} weight={700} color={c_text_sec} />
+          <ui::Text text={if s.is_web { "TRACK · INSTRUMENT" } else { "TRACK · PLUGIN RACK" }} size={9.5} weight={700} color={c_text_sec} />
           <ui::Box grow={1.0} />
           <ui::Text
             text_by={fn() {
               let tr = s.selected_track()
-              "Ch \{tr.channel + 1} · \{tr.plugins.length()}/4"
+              if s.is_web {
+                "Ch \{tr.channel + 1} · Built-in"
+              } else {
+                "Ch \{tr.channel + 1} · \{tr.plugins.length()}/4"
+              }
             }}
             size={9.5}
             weight={500}
@@ -532,11 +541,15 @@ pub fn build_inspector_drawer(parent : view::View, s : DawState) -> Unit {
           />
         </ui::Row>
         daw_param_row(p, "Instrument", fn() { s.track_inst_label(s.selected_track_id.get()) }, on_press=fn() {
+          if s.is_web {
+            s.library_tab.set(1)
+          }
           s.library_open.set(true)
         })
 
-        // Per-track VST3/VST2 Plugin Rack (up to 4 slots with [B] bypass, [UI] editor, [x] remove)
-        let _ = <ui::Col in={p} gap={3.0} rigid ref_view={fn(rack_p : view::View) {
+        // Per-track VST3/VST2 Plugin Rack (Desktop only; up to 4 slots with [B] bypass, [UI] editor, [x] remove)
+        if !s.is_web {
+          let _ = <ui::Col in={p} gap={3.0} rigid ref_view={fn(rack_p : view::View) {
           let mut ridx = 0
           while ridx < 4 {
             let slot_r = ridx
@@ -652,31 +665,47 @@ pub fn build_inspector_drawer(parent : view::View, s : DawState) -> Unit {
                 <ui::Text text="×" size={9.5} weight={700} color={c_text_dim} />
               </ui::Box>
             </ui::Row>
-            ridx += 1
-          }
+          ridx += 1
+        }
         }} />
+        }
 
         let _ = <ui::Row in={p} gap={5.0} rigid ref_view={fn(brow : view::View) {
-          daw_btn(
-            brow,
-            "Open Editor",
-            fn() { s.open_track_plugin_editor(s.selected_track_id.untracked(), 0) },
-            active_by=fn() { s.track_is_vst(s.selected_track_id.get()) },
-            accent_bg=c_inst_plugin_bg,
-            accent_fg=c_inst_plugin,
-            height=21.0,
-            pad_x=8.0,
-          )
-          daw_btn(
-            brow,
-            "+ Add VST",
-            fn() {
-              s.library_tab.set(0)
-              s.library_open.set(true)
-            },
-            height=21.0,
-            pad_x=8.0,
-          )
+          if s.is_web {
+            daw_btn(
+              brow,
+              "Browse Instruments",
+              fn() {
+                s.library_tab.set(1)
+                s.library_open.set(true)
+              },
+              accent_bg=c_inst_builtin_bg,
+              accent_fg=c_inst_builtin,
+              height=21.0,
+              pad_x=8.0,
+            )
+          } else {
+            daw_btn(
+              brow,
+              "Open Editor",
+              fn() { s.open_track_plugin_editor(s.selected_track_id.untracked(), 0) },
+              active_by=fn() { s.track_is_vst(s.selected_track_id.get()) },
+              accent_bg=c_inst_plugin_bg,
+              accent_fg=c_inst_plugin,
+              height=21.0,
+              pad_x=8.0,
+            )
+            daw_btn(
+              brow,
+              "+ Add VST",
+              fn() {
+                s.library_tab.set(0)
+                s.library_open.set(true)
+              },
+              height=21.0,
+              pad_x=8.0,
+            )
+          }
         }} />
       }} />
 
