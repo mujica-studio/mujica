@@ -531,7 +531,7 @@ test "daw_track_headers_and_mixer_render_more_than_6_tracks" {
   // Default demo has 2 tracks; add 8 more so we reach 10 tracks (> previous 6-slot cap)
   let mut added = 0
   while added < 8 {
-    t.click(view::Role::Button, label="+")
+    t.click(view::Role::Button, label="New Track")
     t.frame(ms=16.0)
     added += 1
   }
