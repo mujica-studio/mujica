@@ -215,7 +215,7 @@ function injectModalStyles() {
   document.head.appendChild(st);
 }
 
-export function attachPublishBridge({ showToast, apiOrigin, currentPiece } = {}) {
+export function attachPublishBridge({ showToast, apiOrigin, currentPiece, onPublished } = {}) {
   injectModalStyles();
   const endpointOrigin = getApiOrigin(apiOrigin);
 
@@ -418,6 +418,7 @@ export function attachPublishBridge({ showToast, apiOrigin, currentPiece } = {})
         throw new Error(data.error || `HTTP ${resp.status}`);
       }
       saveRecord(data.slug, data.editToken, { title, author, url: data.url });
+      onPublished?.(data);
       $("#mp-out-url").value = data.url;
       $("#mp-open-url").href = data.url;
       $("#mp-out-embed").value = `<iframe src="${data.embedUrl}" width="960" height="540" style="border:0;border-radius:10px" allow="autoplay; midi" allowfullscreen></iframe>`;
@@ -456,7 +457,8 @@ export function attachPublishBridge({ showToast, apiOrigin, currentPiece } = {})
         theme: themeEl.value,
         project: activeProjectJson,
       });
-      const url = `${location.origin}${location.pathname}?mode=player&view=perform${hash}`;
+      const sharePath = location.pathname.startsWith("/studio") ? "/studio" : location.pathname;
+      const url = `${location.origin}${sharePath}?mode=player&view=perform${hash}`;
       await navigator.clipboard?.writeText(url);
       showToast?.(`Copied instant offline link (${(url.length / 1024).toFixed(1)} KB)`);
     } catch (err) {

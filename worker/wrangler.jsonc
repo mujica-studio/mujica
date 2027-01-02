@@ -14,6 +14,9 @@
     "run_worker_first": [
       "/",
       "/index.html",
+      "/studio",
+      "/studio/*",
+      "/studio.html",
       "/p/*",
       "/og/*",
       "/gallery",

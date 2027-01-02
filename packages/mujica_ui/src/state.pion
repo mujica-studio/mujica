@@ -79,6 +79,12 @@ pub struct DawState {
   pub is_web : Bool
   pub player_mode : signals::Signal[Bool]
   pub embed_mode : signals::Signal[Bool]
+  pub hide_player_bar : signals::Signal[Bool]
+  pub playback_speed : signals::Signal[Double]
+  pub save_status : signals::Signal[String]
+  pub mut autosave_dirty : Bool
+  pub mut autosave_cooldown : Double
+  pub mut stage_emit_accum : Double
   pub library_open : signals::Signal[Bool]
   pub inspector_open : signals::Signal[Bool]
   pub editor_open : signals::Signal[Bool]
@@ -245,6 +251,7 @@ pub fn DawState::new(
   let dur_s = (mujica_midi::project_duration_secs(demo) * 10.0).round() / 10.0
   let init_embed = ui::env("embed") == "1"
   let init_player = init_embed || ui::env("mode") == "player"
+  let init_hide_player_bar = ui::env("hud") == "1"
   let s = DawState::{
     project_val: demo,
     proj_ver: signals::signal(0),
@@ -265,6 +272,12 @@ pub fn DawState::new(
     is_web: config.is_web,
     player_mode: signals::signal(init_player),
     embed_mode: signals::signal(init_embed),
+    hide_player_bar: signals::signal(init_hide_player_bar),
+    playback_speed: signals::signal(1.0),
+    save_status: signals::signal("Saved"),
+    autosave_dirty: false,
+    autosave_cooldown: 0.0,
+    stage_emit_accum: 0.0,
     library_open: signals::signal(if init_player { false } else { config.initial_library_open }),
     inspector_open: signals::signal(if init_player { false } else { config.initial_inspector_open }),
     editor_open: signals::signal(if init_player { false } else { config.initial_editor_open }),
@@ -484,6 +497,7 @@ pub fn DawState::apply_edit(self : DawState, next : mujica_midi::Project, msg : 
   self.bump_project()
   self.undo_label.set(msg)
   self.status_msg.set(msg)
+  self.mark_dirty()
   self.sync_project_to_engine()
 }
 
@@ -496,6 +510,7 @@ pub fn DawState::undo(self : DawState) -> Unit {
       self.bump_project()
       let lbl = self.undo_label.untracked()
       self.status_msg.set("Undo: \{lbl}")
+      self.mark_dirty()
       self.sync_project_to_engine()
     }
     None => self.status_msg.set("Nothing to undo")
@@ -511,6 +526,7 @@ pub fn DawState::redo(self : DawState) -> Unit {
       self.bump_project()
       let lbl = self.undo_label.untracked()
       self.status_msg.set("Redo: \{lbl}")
+      self.mark_dirty()
       self.sync_project_to_engine()
     }
     None => self.status_msg.set("Nothing to redo")
@@ -1748,6 +1764,161 @@ fn theme_slug(idx : Int) -> String {
   }
 }
 
+fn str_after_prefix(s : String, prefix : String) -> Option[String] {
+  let sb = string_to_utf8_bytes(s)
+  let pb = string_to_utf8_bytes(prefix)
+  if sb.length() < pb.length() {
+    return None
+  }
+  let mut i = 0
+  while i < pb.length() {
+    if sb[i] != pb[i] {
+      return None
+    }
+    i += 1
+  }
+  let out = StringBuilder::new()
+  while i < sb.length() {
+    out.write_byte(sb[i])
+    i += 1
+  }
+  Some(out.to_string())
+}
+
+fn parse_double_simple(s : String, fallback : Double) -> Double {
+  let b = string_to_utf8_bytes(s)
+  let n = b.length()
+  let mut i = 0
+  while i < n && (b[i].to_int() == 32 || b[i].to_int() == 9) {
+    i += 1
+  }
+  let mut sign = 1.0
+  if i < n && b[i].to_int() == 45 {
+    sign = -1.0
+    i += 1
+  }
+  let mut int_part = 0.0
+  let mut frac_part = 0.0
+  let mut frac_scale = 0.1
+  let mut in_frac = false
+  let mut any = false
+  while i < n {
+    let c = b[i].to_int()
+    if c >= 48 && c <= 57 {
+      any = true
+      let d = (c - 48).to_double()
+      if in_frac {
+        frac_part = frac_part + d * frac_scale
+        frac_scale = frac_scale * 0.1
+      } else {
+        int_part = int_part * 10.0 + d
+      }
+    } else if c == 46 && !in_frac {
+      in_frac = true
+    } else {
+      break
+    }
+    i += 1
+  }
+  if any { sign * (int_part + frac_part) } else { fallback }
+}
+
+fn json_escape_str(s : String) -> String {
+  let b = string_to_utf8_bytes(s)
+  let out = StringBuilder::new()
+  let mut i = 0
+  while i < b.length() {
+    let c = b[i].to_int()
+    if c == 34 {
+      out.write_string("\\\"")
+    } else if c == 92 {
+      out.write_string("\\\\")
+    } else if c == 10 {
+      out.write_string("\\n")
+    } else if c == 13 {
+      out.write_string("\\r")
+    } else {
+      out.write_byte(b[i])
+    }
+    i += 1
+  }
+  out.to_string()
+}
+
+pub fn DawState::mark_dirty(self : DawState) -> Unit {
+  self.autosave_dirty = true
+  self.autosave_cooldown = 0.8
+  self.save_status.set("Saving...")
+}
+
+pub fn DawState::emit_autosave(self : DawState) -> Unit {
+  let theme = theme_slug(self.theme_idx.untracked())
+  let json = mujica_midi::encode_project_json(self.project_val)
+  hostapi::log("__MUJICA_AUTOSAVE__:\{theme}:\{json}")
+}
+
+pub fn DawState::emit_stage_state(self : DawState) -> Unit {
+  let player_str = if self.player_mode.untracked() { "true" } else { "false" }
+  let playing_str = if self.playing.untracked() { "true" } else { "false" }
+  let loop_str = if self.loop_enabled.untracked() { "true" } else { "false" }
+  let dur = mujica_midi::project_duration_secs(self.project_val)
+  let safe_dur = if dur > 1.0 { dur } else { 1.0 }
+  let t = self.pos_secs.untracked()
+  let spd = self.playback_speed.untracked()
+  let th = self.theme_idx.untracked()
+  let title = json_escape_str(self.project_val.title)
+  hostapi::log(
+    "__MUJICA_STAGE_STATE__:{\"player\":\{player_str},\"playing\":\{playing_str},\"loop\":\{loop_str},\"time\":\{t},\"dur\":\{safe_dur},\"speed\":\{spd},\"theme\":\{th},\"title\":\"\{title}\"}"
+  )
+}
+
+pub fn DawState::rename_project(self : DawState, new_title : String) -> Unit {
+  if new_title == "" || new_title == self.project_val.title {
+    return
+  }
+  let p = self.project_val
+  let next = mujica_midi::Project::{
+    title: new_title,
+    composer: p.composer,
+    ppq: p.ppq,
+    bpm: p.bpm,
+    tempos: p.tempos,
+    time_sig_num: p.time_sig_num,
+    time_sig_den: p.time_sig_den,
+    split_pitch: p.split_pitch,
+    visual: p.visual,
+    tracks: p.tracks,
+    regions: p.regions,
+    notes: p.notes,
+    controls: p.controls,
+    markers: p.markers,
+    next_note_id: p.next_note_id,
+    next_control_id: p.next_control_id,
+    next_region_id: p.next_region_id,
+    next_track_id: p.next_track_id,
+    next_marker_id: p.next_marker_id,
+  }
+  self.project_val = next
+  self.bump_project()
+  self.mark_dirty()
+  self.status_msg.set("Renamed project to '\{new_title}'")
+  if self.player_mode.untracked() {
+    self.emit_stage_state()
+  }
+}
+
+pub fn DawState::navigate_to(self : DawState, target : String) -> Unit {
+  let json = mujica_midi::encode_project_json(self.project_val)
+  self.autosave_dirty = false
+  hostapi::log("__MUJICA_NAV__:\{target}:\{json}")
+  self.status_msg.set("Opening \{target}...")
+}
+
+pub fn DawState::request_rename(self : DawState) -> Unit {
+  hostapi::log("__MUJICA_RENAME__:\{self.project_val.title}")
+  self.status_msg.set("Rename project: \{self.project_val.title}")
+}
+
 /// Emit current project JSON + active stage theme to the browser host to open the Share & Publish modal.
 pub fn DawState::open_publish(self : DawState) -> Unit {
   let theme = theme_slug(self.theme_idx.untracked())
@@ -1764,54 +1935,138 @@ pub fn DawState::set_player_mode(self : DawState, on : Bool) -> Unit {
     self.library_open.set(false)
     self.inspector_open.set(false)
     self.editor_open.set(false)
+    self.status_msg.set("Stage Mode — Press Esc to return to DAW")
   } else {
     self.embed_mode.set(false)
     self.inspector_open.set(true)
     self.editor_open.set(true)
+    self.status_msg.set("Returned to Studio DAW")
   }
+  self.emit_stage_state()
 }
 
-/// Handle host-dispatched studio control commands (used by published /p/<slug> pages & embeds).
+/// Handle host-dispatched studio control commands (used by /studio Stage HUD, /p/<slug> pages & embeds).
 pub fn DawState::handle_studio_cmd(self : DawState, payload : String) -> Bool {
+  if payload == "TOGGLE_PLAY" {
+    self.toggle_play()
+    if self.player_mode.untracked() { self.emit_stage_state() }
+    return true
+  }
   if payload == "PLAY" {
     if !self.playing.untracked() { self.toggle_play() }
+    if self.player_mode.untracked() { self.emit_stage_state() }
     return true
   }
   if payload == "PAUSE" {
     if self.playing.untracked() { self.toggle_play() }
+    if self.player_mode.untracked() { self.emit_stage_state() }
     return true
   }
   if payload == "REWIND" {
     self.stop_or_rewind()
+    if self.player_mode.untracked() { self.emit_stage_state() }
     return true
   }
   if payload == "PUBLISH" {
     self.open_publish()
     return true
   }
-  if payload == "MODE:player" {
+  if payload == "SNAPSHOT" {
+    self.emit_autosave()
+    return true
+  }
+  if payload == "HUD:1" {
+    self.hide_player_bar.set(true)
+    return true
+  }
+  if payload == "HUD:0" {
+    self.hide_player_bar.set(false)
+    return true
+  }
+  if payload == "MODE:player" || payload == "MODE:stage" {
     self.set_player_mode(true)
     return true
   }
-  if payload == "MODE:studio" {
+  if payload == "MODE:studio" || payload == "MODE:daw" {
     self.set_player_mode(false)
     return true
   }
-  if payload == "THEME:obsidian" {
+  if payload == "LOOP:toggle" {
+    let next = !self.loop_enabled.untracked()
+    self.loop_enabled.set(next)
+    let _ = self.worker.send(mujica_synth::Cmd::EngineSetLoop(next))
+    if self.player_mode.untracked() { self.emit_stage_state() }
+    return true
+  }
+  if payload == "LOOP:1" {
+    self.loop_enabled.set(true)
+    let _ = self.worker.send(mujica_synth::Cmd::EngineSetLoop(true))
+    if self.player_mode.untracked() { self.emit_stage_state() }
+    return true
+  }
+  if payload == "LOOP:0" {
+    self.loop_enabled.set(false)
+    let _ = self.worker.send(mujica_synth::Cmd::EngineSetLoop(false))
+    if self.player_mode.untracked() { self.emit_stage_state() }
+    return true
+  }
+  if payload == "THEME:obsidian" || payload == "FX:0" {
     self.theme_idx.set(0)
+    if self.player_mode.untracked() { self.emit_stage_state() }
     return true
   }
-  if payload == "THEME:concert" {
+  if payload == "THEME:concert" || payload == "FX:1" {
     self.theme_idx.set(1)
+    if self.player_mode.untracked() { self.emit_stage_state() }
     return true
   }
-  if payload == "THEME:ember" {
+  if payload == "THEME:ember" || payload == "FX:2" {
     self.theme_idx.set(2)
+    if self.player_mode.untracked() { self.emit_stage_state() }
     return true
   }
-  if payload == "THEME:aurora" {
+  if payload == "THEME:aurora" || payload == "FX:3" {
     self.theme_idx.set(3)
+    if self.player_mode.untracked() { self.emit_stage_state() }
     return true
+  }
+  if payload == "DEMO:0" { self.select_demo(0); return true }
+  if payload == "DEMO:1" { self.select_demo(1); return true }
+  if payload == "DEMO:2" { self.select_demo(2); return true }
+  match str_after_prefix(payload, "SPEED:") {
+    Some(v) => {
+      let spd = mujica_midi::clamp_f(parse_double_simple(v, 1.0), 0.25, 2.0)
+      self.playback_speed.set(spd)
+      self.status_msg.set("Playback speed: \{spd}x")
+      if self.player_mode.untracked() { self.emit_stage_state() }
+      return true
+    }
+    None => ()
+  }
+  match str_after_prefix(payload, "SEEK:") {
+    Some(v) => {
+      let dur = mujica_midi::project_duration_secs(self.project_val)
+      let secs = mujica_midi::clamp_f(parse_double_simple(v, 0.0), 0.0, if dur > 0.0 { dur } else { 0.0 })
+      self.pos_secs.set(secs)
+      let _ = self.worker.send(mujica_synth::Cmd::AllNotesOff)
+      if self.player_mode.untracked() { self.emit_stage_state() }
+      return true
+    }
+    None => ()
+  }
+  match str_after_prefix(payload, "TITLE:") {
+    Some(t) => {
+      self.rename_project(t)
+      return true
+    }
+    None => ()
+  }
+  match str_after_prefix(payload, "SAVED:") {
+    Some(st) => {
+      self.save_status.set(st)
+      return true
+    }
+    None => ()
   }
   false
 }
@@ -1924,11 +2179,21 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
     }
   }
 
+  if self.autosave_dirty {
+    self.autosave_cooldown = self.autosave_cooldown - dt
+    if self.autosave_cooldown <= 0.0 {
+      self.autosave_dirty = false
+      self.emit_autosave()
+    }
+  }
+
   if self.playing.untracked() && !self.engine_native.untracked() {
     let proj = self.project_val
     let prev_s = self.pos_secs.untracked()
     let dur = mujica_midi::project_duration_secs(proj)
-    let mut next_s = prev_s + dt
+    let spd = self.playback_speed.untracked()
+    let eff_dt = dt * (if spd > 0.1 { spd } else { 1.0 })
+    let mut next_s = prev_s + eff_dt
     if next_s >= dur {
       if self.loop_enabled.untracked() {
         next_s = 0.0
@@ -1971,6 +2236,14 @@ pub fn DawState::step_frame(self : DawState, dt : Double) -> Unit {
         let beats_per_bar = if proj.time_sig_num > 0 { proj.time_sig_num } else { 4 }
         let _ = self.worker.send(mujica_synth::Cmd::MetronomeClick(beat % beats_per_bar == 0))
       }
+    }
+  }
+
+  if self.player_mode.untracked() {
+    self.stage_emit_accum = self.stage_emit_accum + dt
+    if self.stage_emit_accum >= 0.10 {
+      self.stage_emit_accum = 0.0
+      self.emit_stage_state()
     }
   }
 }

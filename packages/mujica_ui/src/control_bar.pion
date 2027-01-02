@@ -46,12 +46,47 @@ pub fn build_control_bar(parent : view::View, s : DawState) -> Unit {
   let _ = <ui::Row
     in={parent}
     height={46.0}
-    pad_x={10.0}
-    gap={8.0}
+    pad_x={8.0}
+    gap={6.0}
     align={.Middle}
     bg={c_chrome}
     rigid
     ref_view={fn(bar : view::View) {
+      // Far-left Workspace Hub navigation: <- Projects | Gallery | Clickable Title + Autosave pill
+      let _ = <ui::Row in={bar} gap={4.0} align={.Middle} rigid ref_view={fn(nav : view::View) {
+        daw_icon_toolbar_item(nav, Icon::ArrowLeft, "Projects", fn() { s.navigate_to("projects") }, a11y_label="Back to Projects")
+        daw_icon_toolbar_item(nav, Icon::Grid, "Gallery", fn() { s.navigate_to("gallery") }, a11y_label="Gallery")
+        let _ = <ui::Col
+          in={nav}
+          width={106.0}
+          height={30.0}
+          pad_x={6.0}
+          gap={1.0}
+          bg={c_field}
+          radius={4.0}
+          border_color={c_line}
+          border_width={1.0}
+          clip
+          rigid
+          on_press={fn() { s.request_rename() }}
+        >
+          <ui::Text
+            text_by={fn() { s.project().title }}
+            size={10.5}
+            weight={600}
+            color={c_text}
+          />
+          <ui::Text
+            text_by={fn() { s.save_status.get() }}
+            size={8.0}
+            weight={500}
+            color={c_text_dim}
+          />
+        </ui::Col>
+      }} />
+
+      daw_vsep(bar, h=22.0)
+
       // Left workspace drawer toggles (Library Y, Inspector I, Editor E)
       let _ = <ui::Row in={bar} gap={4.0} align={.Middle} rigid ref_view={fn(p : view::View) {
         daw_icon_btn(p, Icon::Library, "Lib", fn() { s.library_open.set(!s.library_open.untracked()) }, active_by=fn() { s.library_open.get() })
@@ -261,6 +296,15 @@ pub fn build_control_bar(parent : view::View, s : DawState) -> Unit {
           "Panic",
           fn() { let _ = s.worker.send(mujica_synth::Cmd::AllNotesOff); s.status_msg.set("All Notes Off") },
         )
+        daw_vsep(p, h=18.0)
+        daw_icon_toolbar_item(
+          p,
+          Icon::Sparkles,
+          "Stage",
+          fn() { s.set_player_mode(true) },
+          a11y_label="Stage Mode",
+          active_by=fn() { true },
+        )
       }} />
     }}
   />
@@ -323,7 +367,7 @@ pub fn build_player_bar(parent : view::View, s : DawState) -> Unit {
     gap={8.0}
     align={.Middle}
     bg={c_chrome}
-    shown_by={fn() { s.player_mode.get() }}
+    shown_by={fn() { s.player_mode.get() && !s.hide_player_bar.get() }}
     rigid
     ref_view={fn(bar : view::View) {
       daw_icon_btn(bar, Icon::Rewind, "<<", fn() { s.seek_to_tick(0) }, idle_fg=c_text, height=24.0, width=26.0)

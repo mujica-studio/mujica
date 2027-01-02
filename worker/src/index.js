@@ -6,6 +6,7 @@ import { renderOgSvg } from "./og-svg.js";
 import { renderOgPng } from "./og-png.js";
 import {
   renderHomeHtml,
+  renderStudioHtml,
   renderPieceHtml,
   renderGalleryHtml,
   renderSitemapXml,
@@ -76,41 +77,56 @@ async function sha256Hex(str) {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function noteFields(n, fallbackDur) {
+  if (Array.isArray(n)) {
+    return {
+      pitch: Number(n[1] ?? 60),
+      startTick: Number(n[2] ?? 0),
+      durationTicks: Math.max(1, Number(n[3] ?? fallbackDur)),
+    };
+  }
+  return {
+    pitch: Number(n?.pitch ?? 60),
+    startTick: Number(n?.start_tick ?? n?.startTick ?? 0),
+    durationTicks: Math.max(1, Number(n?.duration_ticks ?? n?.durationTicks ?? fallbackDur)),
+  };
+}
+
 function extractProjectStats(projectObj) {
   const bpm = Math.max(20, Math.min(320, Number(projectObj?.bpm) || 120));
   const ppq = Math.max(24, Number(projectObj?.ppq) || 480);
-  const splitPitch = Math.max(21, Math.min(108, Number(projectObj?.split_pitch) || 60));
-  const num = Number(projectObj?.time_sig_num) || 4;
-  const den = Number(projectObj?.time_sig_den) || 4;
+  const splitPitch = Math.max(21, Math.min(108, Number(projectObj?.split_pitch ?? projectObj?.split) || 60));
+  const num = Number(projectObj?.time_sig_num ?? projectObj?.ts_num ?? projectObj?.ts?.[0]) || 4;
+  const den = Number(projectObj?.time_sig_den ?? projectObj?.ts_den ?? projectObj?.ts?.[1]) || 4;
   const tracks = Array.isArray(projectObj?.tracks) ? projectObj.tracks : [];
-  const notes = Array.isArray(projectObj?.notes) ? projectObj.notes : [];
+  const rawNotes = Array.isArray(projectObj?.notes) ? projectObj.notes : [];
+  const fallbackDur = Math.max(1, ppq / 2);
 
   let maxEndTick = ppq * 8;
   let pitchMin = 127;
   let pitchMax = 0;
-  for (let i = 0; i < notes.length; i++) {
-    const n = notes[i];
-    const st = Number(n.start_tick ?? n.startTick ?? 0);
-    const dur = Math.max(1, Number(n.duration_ticks ?? n.durationTicks ?? ppq / 2));
-    const p = Number(n.pitch ?? 60);
-    if (st + dur > maxEndTick) maxEndTick = st + dur;
-    if (p < pitchMin) pitchMin = p;
-    if (p > pitchMax) pitchMax = p;
+  const normNotes = new Array(rawNotes.length);
+  for (let i = 0; i < rawNotes.length; i++) {
+    const nf = noteFields(rawNotes[i], fallbackDur);
+    normNotes[i] = nf;
+    if (nf.startTick + nf.durationTicks > maxEndTick) maxEndTick = nf.startTick + nf.durationTicks;
+    if (nf.pitch < pitchMin) pitchMin = nf.pitch;
+    if (nf.pitch > pitchMax) pitchMax = nf.pitch;
   }
   const durationSecs = Math.max(4, Math.round(((maxEndTick / ppq) * 60) / bpm));
 
   // Sample up to 110 representative notes from the richest window (~first 6s or densest span) for OG waterfall art
   const windowTicks = Math.min(maxEndTick, ppq * 12);
-  const windowed = notes.filter((n) => Number(n.start_tick ?? 0) <= windowTicks);
-  const srcNotes = windowed.length >= 16 ? windowed : notes;
-  const spanTick = Math.max(ppq * 4, srcNotes.reduce((m, n) => Math.max(m, Number(n.start_tick ?? 0) + Number(n.duration_ticks ?? 120)), 1));
+  const windowed = normNotes.filter((n) => n.startTick <= windowTicks);
+  const srcNotes = windowed.length >= 16 ? windowed : normNotes;
+  const spanTick = Math.max(ppq * 4, srcNotes.reduce((m, n) => Math.max(m, n.startTick + n.durationTicks), 1));
   const step = Math.max(1, Math.floor(srcNotes.length / 110));
   const previewNotes = [];
   for (let i = 0; i < srcNotes.length && previewNotes.length < 110; i += step) {
     const n = srcNotes[i];
-    const p = Math.max(21, Math.min(108, Math.round(Number(n.pitch ?? 60))));
-    const t = Math.max(0, Math.min(0.97, Number(n.start_tick ?? 0) / spanTick));
-    const d = Math.max(0.025, Math.min(0.28, Number(n.duration_ticks ?? 120) / spanTick));
+    const p = Math.max(21, Math.min(108, Math.round(n.pitch)));
+    const t = Math.max(0, Math.min(0.97, n.startTick / spanTick));
+    const d = Math.max(0.025, Math.min(0.28, n.durationTicks / spanTick));
     previewNotes.push({ p, t: +t.toFixed(3), d: +d.toFixed(3), r: p >= splitPitch ? 1 : 0 });
   }
 
@@ -125,7 +141,7 @@ function extractProjectStats(projectObj) {
     bpm: Math.round(bpm),
     timeSig: `${num}/${den}`,
     durationSecs,
-    noteCount: notes.length,
+    noteCount: rawNotes.length,
     trackCount: Math.max(1, tracks.length),
     instruments: instruments.slice(0, 6),
     pitchMin: pitchMin <= pitchMax ? pitchMin : 36,
@@ -419,7 +435,9 @@ export default {
 
     if (path === "/api/pieces" && request.method === "GET") {
       const pieces = await getPublicPieces(env);
-      return jsonResp(request, { ok: true, count: pieces.length, pieces }, 200, {
+      const limit = Number(url.searchParams.get("limit") || 0);
+      const out = limit > 0 ? pieces.slice(0, Math.min(100, limit)) : pieces;
+      return jsonResp(request, { ok: true, count: pieces.length, pieces: out }, 200, {
         "Cache-Control": "public, max-age=30",
       });
     }
@@ -487,7 +505,25 @@ export default {
       });
     }
 
-    // 7. Home page (/) — Enhance web/index.html with canonical, JSON-LD & internal gallery links
+    // 7. Studio DAW Route (/studio, /studio/:id, /studio.html) — On-demand WASM DAW
+    const isStudioProjectRoute = /^\/studio\/[^/]+\/?$/.test(path);
+    if ((path === "/studio" || path === "/studio/" || path === "/studio.html" || isStudioProjectRoute) && isRead) {
+      if (env.ASSETS) {
+        const assetResp = await env.ASSETS.fetch(new Request(new URL("/studio.html", request.url), { method: "GET" }));
+        if (assetResp.ok) {
+          const baseHtml = await assetResp.text();
+          return new Response(request.method === "HEAD" ? null : renderStudioHtml(baseHtml, origin, isStudioProjectRoute), {
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        }
+      }
+    }
+
+    // 8. Home page (/) — Zero-WASM Workspace Hub enhanced with canonical, JSON-LD & SSR Gallery Picks
     if ((path === "/" || path === "/index.html") && isRead) {
       if (env.ASSETS) {
         const assetResp = await env.ASSETS.fetch(new Request(new URL("/index.html", request.url), { method: "GET" }));
@@ -505,7 +541,7 @@ export default {
       }
     }
 
-    // 8. Static Assets fallback (mujica_web.wasm, A320U.sf2, host.js, icons, etc.)
+    // 9. Static Assets fallback (mujica_web.wasm, A320U.sf2, host.js, icons, etc.)
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
