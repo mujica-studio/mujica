@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mujica Studio">
+<script>
+if (location.hash && location.hash.indexOf("#share=") === 0) {
+  var p = location.pathname;
+  var target = (p === "/" || p === "/index.html") ? "/studio" : p.replace(/\/?(?:index\.html)?$/, "/") + "studio.html";
+  location.replace(target + location.search + location.hash);
+}
+</script>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0b0e14">
+<title>Mujica Studio — 创作者工作台与 88 键钢琴舞台</title>
+<meta name="description" content="Mujica Studio：零启动开销的创作者工作台、GPU 88 键钢琴瀑布流舞台、本地 IndexedDB 项目库与社区精选展厅。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Mujica Studio — 创作者工作台与 88 键钢琴舞台">
+<meta property="og:description" content="在线 MIDI DAW、88 键 GPU Piano VFX 展示舞台、本地项目库与社区 Gallery。">
+<meta property="og:image" content="https://mujica.studio/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Mujica Studio">
+<meta name="twitter:description" content="Creator Workspace Hub, 88-Key Perform Stage & MIDI DAW.">
+<meta name="twitter:image" content="https://mujica.studio/social-preview.png">
+<link rel="stylesheet" href="./shell.css">
+</head><body>
+<header class="mj-header">
+  <nav class="mj-nav" aria-label="主导航">
+    <div class="mj-nav-left">
+      <a class="mj-brand" href="./">
+        <img src="./logo.svg" alt="Mujica Studio" width="28" height="28">
+        <span>Mujica Studio</span>
+      </a>
+      <div class="mj-tabs">
+        <a class="mj-tab active" href="./" aria-current="page">项目</a>
+        <a class="mj-tab" href="/gallery">Gallery</a>
+      </div>
+    </div>
+    <div class="mj-nav-actions">
+      <a class="mj-btn mj-nav-play" href="/studio?stage=1&amp;play=1" data-nav-play>🎹 自由弹奏</a>
+      <button type="button" class="mj-btn" data-nav-import>导入 MIDI</button>
+      <button type="button" class="mj-btn primary" data-nav-new>+ 新建项目</button>
+    </div>
+  </nav>
+</header>
+
+<main class="mj-main">
+  <section class="mj-section" aria-labelledby="mj-projects-heading">
+    <div class="mj-section-head">
+      <div>
+        <h2 class="mj-section-title" id="mj-projects-heading">
+          我的项目
+          <span class="mj-count-pill" id="mj-projects-count">0</span>
+        </h2>
+        <p class="mj-section-sub">保存在本地浏览器（IndexedDB），支持拖入或导出 <code>.mid</code> / <code>.mujica.json</code></p>
+      </div>
+      <div class="mj-quick-strip" id="mj-quick-strip" style="display:none;">
+        <a class="mj-btn sm" href="/studio?stage=1&amp;play=1" data-nav-play>🎹 自由弹奏</a>
+        <button type="button" class="mj-btn sm" data-open-templates>内置模板</button>
+        <button type="button" class="mj-btn sm" data-nav-import>↑ 导入文件</button>
+        <button type="button" class="mj-btn primary sm" data-nav-new>+ 新建空白</button>
+      </div>
+    </div>
+    <div id="mj-projects-mount"></div>
+  </section>
+
+  <section class="mj-section" aria-labelledby="mj-gallery-heading">
+    <div class="mj-section-head">
+      <div>
+        <h2 class="mj-section-title" id="mj-gallery-heading">Gallery 精选</h2>
+        <p class="mj-section-sub">一键在 88 键 GPU 舞台播放，或直接 Remix 克隆到本地工作台继续编曲</p>
+      </div>
+      <a class="mj-link-more" href="/gallery">查看全部 Gallery →</a>
+    </div>
+    <div id="mj-gallery-picks"><!--MUJICA_GALLERY_PICKS--></div>
+  </section>
+</main>
+
+<footer class="mj-footer">
+  <span>Mujica Studio · Pion + Invar GPU DAW &amp; 88-Key Perform Stage</span>
+  <span>
+    <a href="/studio">打开 Studio</a> ·
+    <a href="/gallery">Gallery 展厅</a> ·
+    <a href="https://github.com/mujica-studio/mujica" target="_blank" rel="noopener">GitHub</a>
+  </span>
+</footer>
+
+<input type="file" id="mj-file-input" accept=".mid,.midi,.mujica.json,.json" multiple hidden>
+<div class="mj-drop-overlay" id="mj-drop-overlay" aria-hidden="true">
+  <div class="mj-drop-box">
+    <h2>松手导入到我的项目</h2>
+    <p>支持 Standard MIDI (<code>.mid</code> / <code>.midi</code>) 与 <code>.mujica.json</code> 项目文件</p>
+  </div>
+</div>
+
+<script type="module" src="./hub.mjs"></script>
+</body></html>
