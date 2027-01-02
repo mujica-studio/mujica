@@ -646,7 +646,7 @@ export function attachStudioShell({ showToast, synth, hostMode = "studio", piece
     // Only treat upper 76% of canvas (waterfall zone) as HUD tap toggle
     const rect = canvasEl.getBoundingClientRect();
     if (rect.height > 0 && (e.clientY - rect.top) / rect.height > 0.78) return;
-    if (isLandscapeMobile() || isMobileViewport()) {
+    if (isLandscapeMobile() || isMobileViewport() || e.pointerType !== "mouse") {
       hudHiddenByTap = !hud.classList.contains("faded");
       if (hudHiddenByTap) {
         clearTimeout(fadeTimer);
