@@ -1,61 +1,13 @@
 // Pion WebAssembly (wasm32) Minimal Browser Runtime (Zero Node.js Dependencies)
-// Synced from AFK-surf/pion@fec22e3e runtime/pion_wasm_rt_web.mjs with zero-copy host bridge helpers preserved.
-export const PION_WASM_RT_ABI = 3;
+// Synced from AFK-surf/pion@8cf07fc7ef8a runtime/pion_wasm_rt_web.mjs with zero-copy host bridge helpers preserved.
+export const PION_WASM_RT_ABI = 6;
 const TAG_STRING = 1, TAG_BYTES = 2, TAG_ARRAY = 3, TAG_MAP = 7, TAG_CHANNEL = 8, TAG_MUTEX = 9, TAG_ATOMIC = 10, TAG_STRBUF = 11, TAG_SCOPE = 12, TAG_WORLD = 13;
 const FLAG_FROZEN = 1, FLAG_IMMORTAL = 2, HDR = 24, PAGE = 65536;
-const FREE_CLASSES = (() => {
-  const s = new Set([32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048]);
-  for (let p = 2048; p <= 268435456; p *= 2) {
-    s.add(p + 16);
-    if (p < 268435456) s.add(((p * 3) / 2) + 16);
-  }
-  return Array.from(s).sort((a, b) => a - b);
-})();
-const FREE_CLASS_IDX = new Map(FREE_CLASSES.map((sz, i) => [sz, i]));
+const SMALL_CLASSES = [32, 48, 64, 96, 128, 192, 256, 384, 512];
+const SMALL_IDX = new Map(SMALL_CLASSES.map((sz, i) => [sz, i]));
 const ALLOC_MAGIC = 0x50494f4e, FREE_MAGIC = 0x46524545;
-const dec = typeof TextDecoder === "function"
-  ? new TextDecoder("utf-8", { fatal: false })
-  : {
-      decode(bytes) {
-        if (!bytes || bytes.length === 0) return "";
-        let out = "", i = 0;
-        const n = bytes.length;
-        while (i < n) {
-          const b0 = bytes[i++];
-          if (b0 < 0x80) { out += String.fromCharCode(b0); }
-          else if ((b0 & 0xe0) === 0xc0 && i < n) {
-            out += String.fromCharCode(((b0 & 0x1f) << 6) | (bytes[i++] & 0x3f));
-          } else if ((b0 & 0xf0) === 0xe0 && i + 1 < n) {
-            out += String.fromCharCode(((b0 & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f));
-          } else if ((b0 & 0xf8) === 0xf0 && i + 2 < n) {
-            const cp = ((b0 & 0x07) << 18) | ((bytes[i++] & 0x3f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f);
-            if (cp > 0xffff) { const u = cp - 0x10000; out += String.fromCharCode(0xd800 | (u >> 10), 0xdc00 | (u & 0x3ff)); }
-            else out += String.fromCharCode(cp);
-          } else { out += "\ufffd"; }
-        }
-        return out;
-      },
-    };
-const enc = typeof TextEncoder === "function"
-  ? new TextEncoder()
-  : {
-      encode(str) {
-        const s = String(str ?? ""), out = [];
-        for (let i = 0; i < s.length; i++) {
-          let cp = s.charCodeAt(i);
-          if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
-            const lo = s.charCodeAt(i + 1);
-            if (lo >= 0xdc00 && lo <= 0xdfff) { cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00); i++; }
-          }
-          if (cp < 0x80) out.push(cp);
-          else if (cp < 0x800) out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
-          else if (cp < 0x10000) out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
-          else out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
-        }
-        return new Uint8Array(out);
-      },
-    };
-const nowMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+const dec = new TextDecoder("utf-8", { fatal: false });
+const enc = new TextEncoder();
 
 const _f64Buf = new ArrayBuffer(8);
 const _f64Arr = new Float64Array(_f64Buf);
@@ -177,9 +129,7 @@ function hashI64(k, seed1, seed2) {
 
 export function createPionRuntime(opts = {}) {
   let memory = opts.memory || null, exp = opts.exports || null, buf = null, dv = null, u8 = null;
-  let heapBase = 0, heapPtr = 0, heapEnd = 0, slabCtl = 0, hasSharedLargeFree = false, hashSeed = 0n, hashSeed2 = 0n;
-  const free = FREE_CLASSES.map(() => []);
-  const largeFree = new Map();
+  let heapBase = 0, heapPtr = 0, heapEnd = 0, slabCtl = 0, hashSeed = 0n, hashSeed2 = 0n;
   const rcDeferQueue = [];
   let jsDropDepth = 0;
   const out = [], err = [];
@@ -187,10 +137,11 @@ export function createPionRuntime(opts = {}) {
   const printlnFn = opts.println || ((s) => out.push(s + "\n"));
   const eprintlnFn = opts.eprintln || ((s) => err.push(s + "\n"));
 
+  const memEndCapped = () => (memory.buffer.byteLength >= 0xFFFF0000 ? 0xFFFF0000 : memory.buffer.byteLength) >>> 0;
   const sync = () => {
     if (buf !== memory.buffer) {
       buf = memory.buffer; dv = new DataView(buf); u8 = new Uint8Array(buf); heapEnd = buf.byteLength;
-      if (slabCtl > 0) dv.setUint32(slabCtl + 40, heapEnd >>> 0, true);
+      if (slabCtl > 0 && gu32(slabCtl + 280) <= gu32(slabCtl + 36)) su32(slabCtl + 40, memEndCapped());
     }
   };
   const pNum = (v) => (typeof v === "bigint" ? Number(v) : (v | 0));
@@ -203,6 +154,57 @@ export function createPionRuntime(opts = {}) {
   const su32 = (p, v) => dv.setUint32(p, v >>> 0, true);
   const getHp = () => (slabCtl > 0 ? gu32(slabCtl + 36) : heapPtr);
   const setHp = (v) => { heapPtr = v >>> 0; if (slabCtl > 0) su32(slabCtl + 36, heapPtr); };
+  const relinkHuge = (prev, node) => su32(prev !== 0 ? prev + 8 : slabCtl + 276, node);
+  function findCarveHole() {
+    let prev = 0, cur = gu32(slabCtl + 276), bp = 0, bc = 0, bsz = 0xFFFFFFFF, cnt = 0;
+    while (cur !== 0) {
+      cnt++;
+      const s = gu32(cur);
+      if (s < bsz) { bp = prev; bc = cur; bsz = s; }
+      prev = cur; cur = gu32(cur + 8);
+    }
+    return (cnt < 2 && bsz > 1048576) ? null : (bc !== 0 ? [bp, bc, bsz] : null);
+  }
+  function donateRange(ptr, end) {
+    let p = ptr >>> 0, rem = (end - p) >>> 0;
+    while (rem >= 32) {
+      let csz, so;
+      if (rem >= 196624) { csz = 196624; so = slabCtl + 164; }
+      else if (rem >= 528) {
+        const t = (rem - 16) >>> 0, msb = 31 - Math.clz32(t), hi2 = (t >>> (msb - 1)) & 3;
+        csz = ((hi2 << (msb - 1)) + 16) >>> 0; so = slabCtl + 96 + ((((msb - 9) << 1) | (hi2 & 1)) << 2);
+      } else {
+        const msb = 31 - Math.clz32(rem), hi2 = (rem >>> (msb - 1)) & 3;
+        csz = (hi2 << (msb - 1)) >>> 0; so = slabCtl + ((((msb - 5) << 1) | (hi2 & 1)) << 2);
+      }
+      su32(p, csz); su32(p + 4, FREE_MAGIC); su32(p + 8, gu32(so)); su32(so, p);
+      p = (p + csz) >>> 0; rem = (rem - csz) >>> 0;
+    }
+    if (rem >= 16) { su32(p, rem); su32(p + 4, FREE_MAGIC); }
+  }
+  function growForEnd(newHp) {
+    const curEnd = memEndCapped();
+    if (newHp > curEnd) { memory.grow((((newHp - curEnd - 1) >>> 16) + 1) >>> 0); sync(); }
+    return memEndCapped();
+  }
+  function shrinkTop(newTop, bp, ht) {
+    let nt = newTop >>> 0, curHt = ht >>> 0;
+    while (true) {
+      let cur = gu32(slabCtl + 276);
+      if (cur !== 0) {
+        let prev = 0;
+        while (true) { const nxt = gu32(cur + 8); if (nxt === 0) break; prev = cur; cur = nxt; }
+        if (((cur + gu32(cur)) >>> 0) === nt) { nt = cur; relinkHuge(prev, 0); }
+      }
+      if (curHt > bp) {
+        const be = gu32(slabCtl + 40);
+        if (nt > be) { su32(slabCtl + 280, nt); return; }
+        if (nt === be) { nt = bp; curHt = bp; continue; }
+      }
+      break;
+    }
+    setHp(nt); su32(slabCtl + 40, memEndCapped()); su32(slabCtl + 280, nt);
+  }
 
   function bindExports(e) {
     exp = e; if (e.memory) memory = e.memory; slabCtl = 0; sync();
@@ -226,88 +228,138 @@ export function createPionRuntime(opts = {}) {
       hashSeed2 = splitmix64(hashSeed ^ 0x9e3779b97f4a7c15n);
     }
     if (slabCtl > 0) {
-      hasSharedLargeFree = slabCtl + 288 <= heapBase;
-      u8.fill(0, slabCtl, slabCtl + (hasSharedLargeFree ? 288 : 96));
-      su32(slabCtl + 36, heapPtr); su32(slabCtl + 40, heapEnd); su32(slabCtl + 44, heapBase);
+      u8.fill(0, slabCtl, slabCtl + 288);
+      su32(slabCtl + 36, heapPtr); su32(slabCtl + 40, memEndCapped()); su32(slabCtl + 44, heapBase); su32(slabCtl + 280, heapBase);
       dv.setBigUint64(slabCtl + 64, hashSeed, true);
       dv.setBigUint64(slabCtl + 72, hashSeed2, true);
-    } else {
-      hasSharedLargeFree = false;
     }
-    for (let i = 0; i < free.length; i++) free[i].length = 0;
-    largeFree.clear();
     rcDeferQueue.length = 0;
     jsDropDepth = 0;
   }
 
-  function clsIdx(n) {
-    let lo = 0, hi = FREE_CLASSES.length - 1, ans = -1;
-    while (lo <= hi) {
-      const m = (lo + hi) >>> 1;
-      if (FREE_CLASSES[m] >= n) { ans = m; hi = m - 1; } else lo = m + 1;
-    }
-    return ans;
-  }
-  function roundLarge(need) {
-    let p = 32768; while (p < need) p *= 2;
-    const tq = (p / 2) + (p / 4);
-    return need <= tq ? tq : p;
-  }
   function rawAlloc(sz) {
     if (!Number.isFinite(sz) || sz < 0 || sz > 0x7FFFFFE8) pionDie("allocation size exceeds wasm32 limit");
     sync();
-    const need = Math.ceil(sz / 8) * 8 + 8, c = clsIdx(need);
-    if (c >= 0 && c < 9 && slabCtl > 0) {
-      const so = slabCtl + c * 4, h = gu32(so);
-      if (h !== 0) { su32(so, gu32(h + 8)); su32(h, FREE_CLASSES[c]); su32(h + 4, ALLOC_MAGIC); return h + 8; }
-    } else if (c >= 0 && !hasSharedLargeFree && free[c].length) {
-      const b = free[c].pop(); su32(b, FREE_CLASSES[c]); su32(b + 4, ALLOC_MAGIC); return b + 8;
+    const need = Math.ceil(sz / 8) * 8 + 8;
+    const commit = (b, s) => { su32(b, s); su32(b + 4, ALLOC_MAGIC); return b + 8; };
+    if (slabCtl === 0) {
+      const asz = ((need + 15) & ~15) >>> 0;
+      if (heapPtr >= 0xFFFF0000 || asz > ((0xFFFF0000 - heapPtr) >>> 0)) pionDie("wasm32 out of memory");
+      const b = heapPtr; growForEnd((b + asz) >>> 0); heapPtr = (b + asz) >>> 0;
+      return commit(b, asz);
     }
-    const asz = need > 512 && hasSharedLargeFree
-      ? (() => { const t = need - 16; let p = 512; while (p < t && p < 0x80000000) p *= 2; const tq = (p >>> 1) + (p >>> 2); return (t <= tq ? tq : p) + 16; })()
-      : (c >= 0 ? FREE_CLASSES[c] : roundLarge(need));
-    if (need > 512 && hasSharedLargeFree) {
-      const cp = (asz - 16) >>> 0, msb = 31 - Math.clz32(cp), bucket = ((msb - 9) << 1) | ((cp >>> (msb - 1)) & 1);
-      const so = slabCtl + 96 + (bucket << 2), cur = gu32(so);
-      if (cur !== 0) { su32(so, gu32(cur + 8)); su32(cur + 4, ALLOC_MAGIC); return cur + 8; }
-    } else if (c < 0) {
-      const bk = largeFree.get(asz);
-      if (bk && bk.length) { const b = bk.pop(); su32(b, asz); su32(b + 4, ALLOC_MAGIC); return b + 8; }
+    const growCommit = (b, asz, mode) => {
+      if (b >= 0xFFFF0000 || asz > ((0xFFFF0000 - b) >>> 0)) pionDie("wasm32 out of memory");
+      const nh = (b + asz) >>> 0, mEnd = growForEnd(nh);
+      if (mode === 0) { setHp(nh); su32(slabCtl + 40, mEnd); }
+      else if (mode === 2) su32(slabCtl + 40, b);
+      su32(slabCtl + 280, nh);
+      return commit(b, asz);
+    };
+    if (need <= 512) {
+      let c = 0; while (SMALL_CLASSES[c] < need) c++;
+      const asz = SMALL_CLASSES[c], so = slabCtl + (c << 2), h0 = gu32(so);
+      if (h0 !== 0) { su32(so, gu32(h0 + 8)); return commit(h0, asz); }
+      const bp = gu32(slabCtl + 36), be = gu32(slabCtl + 40);
+      if (((be - bp) >>> 0) >= asz) { setHp(bp + asz); return commit(bp, asz); }
+      let ht = gu32(slabCtl + 280);
+      if (ht > bp) donateRange(bp, be);
+      else {
+        ht = bp; su32(slabCtl + 280, ht);
+        const mEnd = memEndCapped();
+        if (mEnd >= bp && ((mEnd - bp) >>> 0) >= asz) return growCommit(bp, asz, 0);
+      }
+      const hole = findCarveHole();
+      if (hole !== null) {
+        const [bPrev, h, hSz] = hole, hNext = gu32(h + 8), rem = (hSz - 65536) >>> 0;
+        if (rem >= 200704) {
+          const h2 = (h + 65536) >>> 0;
+          su32(h2, rem); su32(h2 + 4, FREE_MAGIC); su32(h2 + 8, hNext); relinkHuge(bPrev, h2); su32(slabCtl + 40, h2);
+        } else { relinkHuge(bPrev, hNext); su32(slabCtl + 40, (h + hSz) >>> 0); }
+        setHp(h + asz); return commit(h, asz);
+      }
+      return growCommit(ht, asz, 0);
     }
-    const hp = getHp();
-    if (hp + asz > 0xFFFF0000) pionDie("wasm32 out of memory");
-    if (hp + asz > heapEnd) {
-      const missing = hp + asz - heapEnd;
-      const curPages = heapEnd >>> 16;
-      const minGrow = Math.ceil(missing / PAGE);
-      const expGrow = Math.min(curPages >>> 1, 512);
-      const maxAllowed = Math.max(0, 65535 - curPages);
-      const targetGrow = Math.max(16, minGrow, expGrow);
-      const growPages = minGrow > maxAllowed ? minGrow : Math.min(maxAllowed, targetGrow);
-      memory.grow(growPages); sync();
+    if (need <= 196624) {
+      const t = need - 16; let p = 512; while (p < t && p < 0x80000000) p *= 2;
+      const tq = (p >>> 1) + (p >>> 2), cp = t <= tq ? tq : p, asz = (cp + 16) >>> 0;
+      const msb = 31 - Math.clz32(cp), so = slabCtl + 96 + ((((msb - 9) << 1) | ((cp >>> (msb - 1)) & 1)) << 2), cur = gu32(so);
+      if (cur !== 0) { su32(so, gu32(cur + 8)); return commit(cur, asz); }
+      const bp = gu32(slabCtl + 36), be = gu32(slabCtl + 40), ht = gu32(slabCtl + 280);
+      if (ht > bp && ((be - bp) >>> 0) >= asz) { setHp(bp + asz); return commit(bp, asz); }
+      const hole = findCarveHole();
+      if (hole !== null) {
+        const [bPrev, h, hSz] = hole, hNext = gu32(h + 8), carve = ((asz + 4095) & ~4095) >>> 0, rem = (hSz - carve) >>> 0;
+        if (rem >= 200704) {
+          const h2 = (h + carve) >>> 0;
+          su32(h2, rem); su32(h2 + 4, FREE_MAGIC); su32(h2 + 8, hNext); relinkHuge(bPrev, h2); donateRange((h + asz) >>> 0, h2);
+        } else {
+          relinkHuge(bPrev, hNext);
+          const tb = (h + asz) >>> 0, te = (h + hSz) >>> 0;
+          if (ht <= bp) { su32(slabCtl + 280, bp); setHp(tb); su32(slabCtl + 40, te); }
+          else if (bp === be) { setHp(tb); su32(slabCtl + 40, te); }
+          else donateRange(tb, te);
+        }
+        return commit(h, asz);
+      }
+      return ht <= bp ? growCommit(bp, asz, 0) : growCommit(ht, asz, 1);
     }
-    const b = hp; setHp(hp + asz); su32(b, asz); su32(b + 4, ALLOC_MAGIC); return b + 8;
+    const asz = ((need + 4095) & ~4095) >>> 0;
+    let prev = 0, cur = gu32(slabCtl + 276), bPrev = 0, bc = 0, bsz = 0xFFFFFFFF;
+    while (cur !== 0) {
+      const s = gu32(cur);
+      if (s >= asz && s < bsz) { bPrev = prev; bc = cur; bsz = s; if (s === asz) break; }
+      prev = cur; cur = gu32(cur + 8);
+    }
+    if (bc !== 0) {
+      const rem = (bsz - asz) >>> 0;
+      if (rem >= 200704) { su32(bc, rem); return commit((bc + rem) >>> 0, asz); }
+      relinkHuge(bPrev, gu32(bc + 8)); return commit(bc, bsz);
+    }
+    const bp = gu32(slabCtl + 36), ht = gu32(slabCtl + 280);
+    if (ht <= bp) {
+      let hp = bp;
+      if (gu32(slabCtl + 276) === 0 && bp < 0xFFFF0000) {
+        const capRem = (0xFFFF0000 - bp) >>> 0;
+        if (capRem >= asz && ((capRem - asz) >>> 0) >= 65536) {
+          const hpTry = (bp + 65536) >>> 0, nhTry = (hpTry + asz) >>> 0, curEnd = memEndCapped();
+          if (nhTry <= curEnd) hp = hpTry;
+          else { try { memory.grow((((nhTry - curEnd - 1) >>> 16) + 1) >>> 0); sync(); hp = hpTry; } catch (_) {} }
+        }
+      }
+      return growCommit(hp, asz, 2);
+    }
+    return growCommit(ht, asz, 1);
   }
   const rawZero = (sz) => { const p = rawAlloc(sz); u8.fill(0, p, p + sz); return p; };
   function rawFree(ptr) {
     if (!ptr) return; sync();
-    const hp = getHp(), b = ptr - 8;
-    if (b < heapBase || b + 8 > hp || (b & 7) !== 0) return;
-    const mg = gu32(b + 4);
-    if (mg === FREE_MAGIC || mg !== ALLOC_MAGIC) return;
+    const bp = getHp(), ht = slabCtl > 0 ? gu32(slabCtl + 280) : bp, effTop = ht > bp ? ht : bp;
+    const b = (ptr - 8) >>> 0;
+    if (b < heapBase || b + 8 > effTop || (b & 7) !== 0 || gu32(b + 4) !== ALLOC_MAGIC) return;
     const asz = gu32(b);
-    if (asz < 16 || b + asz > hp) return;
+    if (asz < 16 || b + asz > effTop) return;
     su32(b + 4, FREE_MAGIC);
-    if (b + asz === hp) { setHp(b); return; }
-    const c = FREE_CLASS_IDX.get(asz);
-    if (c !== undefined && c < 9 && slabCtl > 0) {
-      const so = slabCtl + c * 4; su32(b + 8, gu32(so)); su32(so, b);
-    } else if (hasSharedLargeFree && asz >= 528) {
-      const cp = (asz - 16) >>> 0, msb = 31 - Math.clz32(cp), bucket = ((msb - 9) << 1) | ((cp >>> (msb - 1)) & 1);
-      const so = slabCtl + 96 + (bucket << 2); su32(b + 8, gu32(so)); su32(so, b);
-    } else if (c !== undefined) {
-      free[c].push(b);
-    } else { let bk = largeFree.get(asz); if (!bk) { bk = []; largeFree.set(asz, bk); } bk.push(b); }
+    if (slabCtl === 0) { if (((b + asz) >>> 0) === effTop) heapPtr = b; return; }
+    if (asz >= 200704 && (asz & 4095) === 0) {
+      let mb = b >>> 0, ms = asz >>> 0, pprev = 0, prev = 0, cur = gu32(slabCtl + 276);
+      while (cur !== 0 && cur < mb) { pprev = prev; prev = cur; cur = gu32(cur + 8); }
+      let mp = false;
+      if (prev !== 0) { const ps = gu32(prev); if (((prev + ps) >>> 0) === mb) { mb = prev; ms = (ps + ms) >>> 0; mp = true; } }
+      if (cur !== 0 && ((mb + ms) >>> 0) === cur) { ms = (ms + gu32(cur)) >>> 0; cur = gu32(cur + 8); }
+      if (((mb + ms) >>> 0) === effTop) { relinkHuge(mp ? pprev : prev, cur); shrinkTop(mb, bp, ht); return; }
+      su32(mb, ms); su32(mb + 8, cur);
+      if (!mp) relinkHuge(prev, mb);
+      return;
+    }
+    if (((b + asz) >>> 0) === effTop) { shrinkTop(b, bp, ht); return; }
+    if (ht > bp && ((b + asz) >>> 0) === bp) { setHp(b); return; }
+    const c = SMALL_IDX.get(asz);
+    if (c !== undefined) { const so = slabCtl + (c << 2); su32(b + 8, gu32(so)); su32(so, b); }
+    else if (asz >= 528) {
+      const cp = (asz - 16) >>> 0, msb = 31 - Math.clz32(cp), so = slabCtl + 96 + ((((msb - 9) << 1) | ((cp >>> (msb - 1)) & 1)) << 2);
+      su32(b + 8, gu32(so)); su32(so, b);
+    }
   }
 
   function allocObj(sz, tag, drop, zero) {
@@ -336,7 +388,7 @@ export function createPionRuntime(opts = {}) {
     if (dropIdx) {
       s64(h + 16, 0);
       if ((dropIdx & 0x80000000) !== 0) {
-        let m = dropIdx & 0x7fffffff;
+        let m = (~dropIdx) >>> 0; // tagged slot masks are stored as `-1 - mask`
         for (let b = 0; m !== 0; b++, m >>>= 1) {
           if (m & 1) { const ev = g64(p + b * 8); if (ev) { pion_rc_dec(ev); sync(); } }
         }
@@ -458,8 +510,10 @@ export function createPionRuntime(opts = {}) {
   const pion_debug_assert = (c, m, f, l) => { if ((c | 0) === 0) fail(`assert failed at ${readCStr(f)}:${l}: ${readStr(m)}`); };
 
   function pion_str_from_cstr(cp, len) {
-    const n = Number(len), src = pNum(cp), o = pion_alloc_uninit(9 + n, TAG_STRING, 0n), d = pNum(o); sync();
-    s64(d, n); if (n > 0 && src) u8.copyWithin(d + 8, src, src + n); u8[d + 8 + n] = 0; return o;
+    const src = pNum(cp), n = src ? Math.max(0, Number(len)) : 0;
+    if (n > 0x7FFFFFEF) pionDie("container length exceeds maximum");
+    const o = pion_alloc_uninit(9 + n, TAG_STRING, 0n), d = pNum(o); sync();
+    s64(d, n); if (n > 0) u8.copyWithin(d + 8, src, src + n); u8[d + 8 + n] = 0; return o;
   }
   const pion_str_len = (s) => { const p = pNum(s); if (!p) return 0n; sync(); return g64(p); };
   function pion_str_byte_at(s, idx) {
@@ -495,18 +549,36 @@ export function createPionRuntime(opts = {}) {
     return la < lb ? -1 : (la > lb ? 1 : 0);
   }
   function pion_str_slice(s, st, en) {
-    const ps = pNum(s); sync(); const len = Number(g64(ps));
-    let a = Math.max(0, Number(st)), b = Math.min(len, Number(en)); if (b < a) b = a;
-    const n = b - a, o = pion_alloc_uninit(9 + n, TAG_STRING, 0n), d = pNum(o); sync();
+    const ps = pNum(s); sync(); const len = ps ? g64(ps) : 0n;
+    const a0 = BigInt(st), b0 = BigInt(en);
+    if (!ps || a0 < 0n || a0 > b0 || b0 > len) pionDie("slice out of bounds");
+    const a = Number(a0), b = Number(b0), n = b - a;
+    const o = pion_alloc_uninit(9 + n, TAG_STRING, 0n), d = pNum(o); sync();
     s64(d, n); if (n) u8.copyWithin(d + 8, ps + 8 + a, ps + 8 + b); u8[d + 8 + n] = 0; return o;
   }
   const pion_int_to_str = (v) => mkStr(BigInt(v).toString(10));
   const pion_uint64_to_str = (v) => mkStr(BigInt.asUintN(64, BigInt(v)).toString(10));
-  function pion_double_to_str(v) {
-    let s = fmtG(v, 15);
-    if (Number.isFinite(v) && Number(s) !== v) { s = fmtG(v, 16); if (Number(s) !== v) s = fmtG(v, 17); }
-    return mkStr(s);
+  const DEC_DOUBLE_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+  function fmtDoubleShort(v) {
+    if (Number.isNaN(v)) return "nan";
+    if (!Number.isFinite(v)) return v < 0 ? "-inf" : "inf";
+    if (v === 0) return Object.is(v, -0) ? "-0" : "0";
+    const neg = v < 0, av = neg ? -v : v;
+    let s = av.toString();
+    if ((av < 1e-5 || av >= 1e16) && !s.includes("e")) {
+      if (av >= 1e16) {
+        const exp = s.length - 1;
+        let end = s.length; while (end > 1 && s.charCodeAt(end - 1) === 48) end--;
+        s = (end === 1 ? s[0] : s[0] + "." + s.slice(1, end)) + "e+" + exp;
+      } else {
+        let k = 2; while (s.charCodeAt(k) === 48) k++;
+        const rest = s.slice(k);
+        s = (rest.length === 1 ? rest : rest[0] + "." + rest.slice(1)) + "e-" + (k - 1);
+      }
+    }
+    return neg ? "-" + s : s;
   }
+  const pion_double_to_str = (v) => mkStr(fmtDoubleShort(v));
   const pion_float_to_str = (v) => mkStr(fmtG(Math.fround(v), 7));
   function pion_str_to_int(s, ok) {
     const ps = pNum(s), op = pNum(ok); sync();
@@ -526,10 +598,19 @@ export function createPionRuntime(opts = {}) {
     }
     if (op) s32(op, 0); return 0n;
   }
-  function pion_str_to_double(s, ok) {
-    const t = readStr(s).trim(), op = pNum(ok); sync();
-    if (t.length) { const v = Number(t); if (!Number.isNaN(v)) { if (op) s32(op, 1); return v; } }
+  function parseDoubleText(t, op) {
+    if (DEC_DOUBLE_RE.test(t)) { const v = Number(t); if (!Number.isNaN(v)) { if (op) s32(op, 1); return v; } }
     if (op) s32(op, 0); return 0.0;
+  }
+  function pion_str_to_double(s, ok) {
+    const t = readStr(s), op = pNum(ok); sync();
+    return parseDoubleText(t, op);
+  }
+  function pion_str_slice_to_double(s, st, en, ok) {
+    const ps = pNum(s), op = pNum(ok); sync();
+    const len = ps ? Number(g64(ps)) : 0, a = Number(st), b = Number(en);
+    if (!ps || a < 0 || b < a || b > len) { if (op) s32(op, 0); return 0.0; }
+    return parseDoubleText(dec.decode(u8.subarray(ps + 8 + a, ps + 8 + b)), op);
   }
   function pion_str_starts_with(s, pre) {
     const ps = pNum(s), pp = pNum(pre); sync(); const ls = Number(g64(ps)), lp = Number(g64(pp));
@@ -557,8 +638,26 @@ export function createPionRuntime(opts = {}) {
     while (b > a && ws(u8[ps + 8 + b - 1])) b--;
     return pion_str_slice(s, BigInt(a), BigInt(b));
   }
+  // `split("")`: one part per UTF-8 scalar; a byte that does not start a
+  // well-formed scalar is a 1-byte part (byte-for-byte like Native/pure-Wasm).
+  function splitScalars(s) {
+    const p = pNum(s); sync(); const len = p ? Number(g64(p)) : 0, cuts = [];
+    for (let i = 0, n; i < len; i += n) {
+      const q = p + 8 + i, c = u8[q]; n = 1;
+      if (((c - 0xC2) >>> 0) < 0x33) {
+        const w = 2 + (c >= 0xE0) + (c >= 0xF0); let k = 1, cp = c & (0x7F >> w);
+        for (; k < w && k < len - i && (u8[q + k] & 0xC0) === 0x80; k++) cp = (cp << 6) | (u8[q + k] & 0x3F);
+        if (k === w && cp >>> (5 * w - 4) !== 0 && ((cp - 0xD800) >>> 0) >= 0x800 && cp <= 0x10FFFF) n = w;
+      }
+      cuts.push(i, i + n);
+    }
+    const arr = pion_arr_new(BigInt(cuts.length >> 1), 1);
+    for (let j = 0; j < cuts.length; j += 2) pion_arr_push_owned(arr, pion_str_slice(s, BigInt(cuts[j]), BigInt(cuts[j + 1])));
+    return arr;
+  }
   function pion_str_split(s, sep) {
-    const str = readStr(s), sp = readStr(sep), ps = sp.length ? str.split(sp) : [str];
+    const pp = pNum(sep); sync(); if (!pp || g64(pp) === 0n) return splitScalars(s);
+    const str = readStr(s), sp = readStr(sep), ps = str.split(sp);
     const arr = pion_arr_new(BigInt(ps.length), 1);
     for (let i = 0; i < ps.length; i++) pion_arr_push_owned(arr, mkStr(ps[i]));
     return arr;
@@ -606,9 +705,37 @@ export function createPionRuntime(opts = {}) {
     const n = Number(lb), o = pion_bytes_new(lb), src = pNum(ptr); sync();
     if (n && src) u8.copyWithin(Number(g64(pNum(o) + 16)), src, src + n); return o;
   }
+  function pion_bytes_to_imm(b) {
+    const p = pNum(b); if (!p) return pion_bytes_new(0n);
+    sync(); if (g64(p + 8) < 0n) { pion_rc_inc(b); return b; }
+    return pion_bytes_from_ptr(g64(p + 16), g64(p));
+  }
+  function pion_bytes_take_imm(b) {
+    const p = pNum(b); if (!p) return pion_bytes_new(0n);
+    sync();
+    const h = p - HDR, f = dv.getUint16(h + 14, true), lrc = dv.getUint32(h + 4, true), src = dv.getUint32(h + 8, true);
+    const uniq = !(f & (FLAG_IMMORTAL | FLAG_FROZEN)) && lrc === 1 && src === 0;
+    const len = g64(p), cap = g64(p + 8), dp = g64(p + 16);
+    if (cap < 0n) pionDie("cannot mutate read-only mmap Bytes");
+    if (uniq && len > 0n && dp !== 0n && cap > 0n && !(cap > 64n && cap > len * 2n)) {
+      const o = pion_alloc_uninit(24, TAG_BYTES, 0n), po = pNum(o); sync();
+      s64(po, len); s64(po + 8, cap); s64(po + 16, dp);
+      s64(p, 0n); s64(p + 8, 0n); s64(p + 16, 0n);
+      return o;
+    }
+    const o = pion_bytes_from_ptr(dp, len); sync();
+    s64(p, 0n);
+    return o;
+  }
   function pion_bytes_copy_to_ptr(b, off, dp0, len) {
-    const pb = pNum(b), dst = pNum(dp0), n = Math.max(0, Number(len)), o = Math.max(0, Number(off)); sync();
-    const src = Number(g64(pb + 16)); if (n && dst && src) u8.copyWithin(dst, src + o, src + o + n);
+    const pb = pNum(b), d = BigInt(dp0), n = BigInt(len), o = BigInt(off); sync();
+    const bl = pb ? g64(pb) : 0n;
+    if (o < 0n || n < 0n || o > bl || n > bl - o) pion_panic_oob(o + n, bl);
+    if (n === 0n) return;
+    if (d === 0n) pionDie("null dst in bytes_copy_to_ptr");
+    // copyWithin would count a negative dst from the end and cut a long copy short.
+    if (d < 0n || d > BigInt(u8.length) - n) pion_panic_oob(d + n, BigInt(u8.length));
+    const src = Number(g64(pb + 16) + o); u8.copyWithin(Number(d), src, src + Number(n));
   }
   function pion_bytes_blit(srcData, srcLen, srcOff, dstObj, dstOff, len) {
     const sl = BigInt(srcLen), so = BigInt(srcOff), doff = BigInt(dstOff), n = BigInt(len);
@@ -620,9 +747,17 @@ export function createPionRuntime(opts = {}) {
     const ni = Number(n);
     if (ni > 0) u8.copyWithin(Number(g64(pd + 16)) + Number(doff), pNum(srcData) + Number(so), pNum(srcData) + Number(so) + ni);
   }
+  function pion_bytes_fill(dstObj, dstOff, len, val) {
+    const doff = BigInt(dstOff), n = BigInt(len), pd = pNum(dstObj); sync();
+    const dl = pd ? g64(pd) : 0n;
+    if (!pd || n < 0n || doff < 0n || doff > dl || n > dl - doff) pion_panic_oob(doff < 0n ? doff : (n < 0n ? n : doff + n), dl);
+    if (g64(pd + 8) < 0n) pionDie("cannot mutate read-only mmap Bytes");
+    const ni = Number(n);
+    if (ni > 0) { const d = Number(g64(pd + 16)) + Number(doff); u8.fill(val & 0xff, d, d + ni); }
+  }
 
   function pion_strbuf_new(cap) {
-    const c = Math.max(Number(cap), 32), o = pion_alloc_uninit(24, TAG_STRBUF, 0n), dp = rawAlloc(c), p = pNum(o);
+    const c = Math.max(Number(cap), 64), o = pion_alloc_uninit(24, TAG_STRBUF, 0n), dp = rawAlloc(c), p = pNum(o);
     sync(); s64(p, 0); s64(p + 8, c); s64(p + 16, pBig(dp)); return o;
   }
   function sbEnsure(p, ex) {
@@ -651,10 +786,15 @@ export function createPionRuntime(opts = {}) {
     const bs = enc.encode(String.fromCodePoint(c)), p = pNum(sb); sbEnsure(p, bs.length); sync();
     const l = Number(g64(p)); u8.set(bs, Number(g64(p + 16)) + l); s64(p, l + bs.length);
   }
-  function pion_strbuf_push_int(sb, v) {
-    const bs = enc.encode(BigInt(v).toString(10)), p = pNum(sb); sbEnsure(p, bs.length); sync();
-    const l = Number(g64(p)); u8.set(bs, Number(g64(p + 16)) + l); s64(p, l + bs.length);
+  // ASCII only: for a number's few characters TextEncoder costs more than this loop.
+  function sbPushAscii(sb, t) {
+    const n = t.length, p = pNum(sb); sbEnsure(p, n); sync();
+    const l = Number(g64(p)), d = Number(g64(p + 16)) + l;
+    for (let i = 0; i < n; i++) u8[d + i] = t.charCodeAt(i);
+    s64(p, l + n);
   }
+  const pion_strbuf_push_int = (sb, v) => sbPushAscii(sb, BigInt(v).toString(10));
+  const pion_strbuf_push_double = (sb, v) => sbPushAscii(sb, fmtDoubleShort(v));
   const pion_strbuf_reset = (sb) => { sync(); s64(pNum(sb), 0); };
   function pion_strbuf_to_str(sb) {
     const p = pNum(sb); sync(); const l = Number(g64(p)), dp = Number(g64(p + 16));
@@ -758,6 +898,9 @@ export function createPionRuntime(opts = {}) {
     if (l) { u8.copyWithin(dst, src, src + l * esz); arrRcAll(dst, l, isObj, st, true); }
     s64(po, l); return o;
   }
+  function pion_arr_take_imm(a) {
+    const o = pion_arr_copy(a); pion_arr_clear(a); return o;
+  }
   function pion_arr_extend(dst, src) {
     const pd = pNum(dst), ps = pNum(src); sync();
     const sl = Number(g64(ps)); if (sl <= 0) return;
@@ -812,11 +955,17 @@ export function createPionRuntime(opts = {}) {
   };
   const pion_arr_sort_str = (a) => arrSort(a, pion_str_cmp);
 
-  function mapNew(vObj, kInt) {
-    const o = pion_alloc_uninit(32, TAG_MAP, 0n), es = rawZero(16 * 32), p = pNum(o); sync();
-    s64(p, 0); s64(p + 8, 16); s32(p + 16, vObj); s32(p + 20, kInt); s64(p + 24, pBig(es)); return o;
+  function mapNew(vObj, kInt, initCap = 16) {
+    const o = pion_alloc_uninit(32, TAG_MAP, 0n), es = initCap > 0 ? rawZero(initCap * 32) : 0, p = pNum(o); sync();
+    s64(p, 0); s64(p + 8, initCap); s32(p + 16, vObj); s32(p + 20, kInt); s64(p + 24, pBig(es)); return o;
   }
   const pion_map_new = (v) => mapNew(v, 0), pion_map_new_int = (v) => mapNew(v, 1);
+  const pion_map_new_cap = (flags, cap) => {
+    const c = typeof cap === "bigint" ? cap : BigInt(cap | 0);
+    let n = 0;
+    if (c > 0n && c <= 23488102n) { n = 16; const c10 = c * 10n; while (c10 >= BigInt(n) * 7n) n *= 2; }
+    return mapNew(flags & 1, (flags >> 1) & 1, n);
+  };
   const pion_map_len = (m) => { sync(); return g64(pNum(m)); };
   const mHash = (k, kInt) => (kInt ? hashI64(k, hashSeed, hashSeed2) : (sync(), hashBytes(u8, dv, pNum(k) + 8, Number(g64(pNum(k))), hashSeed, hashSeed2)));
   const mEq = (a, b, kInt) => (kInt ? a === b : pion_str_eq(a, b) !== 0);
@@ -866,7 +1015,7 @@ export function createPionRuntime(opts = {}) {
   }
   const pion_map_has = (m, k) => (mapSlot(pNum(m), k) >= 0 ? 1 : 0);
   function pion_map_get(m, k) {
-    const p = pNum(m), sl = mapSlot(p, k); if (sl < 0) return 0n; sync();
+    const p = pNum(m), sl = mapSlot(p, k); if (sl < 0) pionDie("map key not found"); sync();
     return g64(Number(g64(p + 24)) + sl * 32 + 16);
   }
   function pion_map_try_get(m, k, outP) {
@@ -924,6 +1073,13 @@ export function createPionRuntime(opts = {}) {
     sync(); s32(p + 12, elemIsObj | 0); s64(p + 24, BigInt(cap));
     return o;
   }
+  function pion_chan_try_send(ch, val) {
+    const p = pNum(ch); if (!p) return 0; sync();
+    if (g32(p + 20) !== 0) return 0;
+    const limitCap = g64(p + 24);
+    if (limitCap > 0n && BigInt(gu32(p)) >= limitCap) return -1;
+    return pion_chan_send(ch, val);
+  }
   function pion_chan_send(ch, val) {
     const p = pNum(ch); if (!p) return 0; sync();
     if (g32(p + 20) !== 0) return 0;
@@ -978,20 +1134,50 @@ export function createPionRuntime(opts = {}) {
     su32(p + 8, (hd + 1) & (bc - 1)); su32(p, len - 1);
     if (op) s64(op, v); return 1;
   }
+  function pion_chan_try_drain(ch, a, maxN) {
+    const p = pNum(ch), mx = BigInt(maxN); sync();
+    if (!p || mx <= 0n) return 0;
+    const len = gu32(p); if (len === 0) return g32(p + 20) !== 0 ? -1 : 0;
+    const n = mx < BigInt(len) ? Number(mx) : len, ap = pNum(a);
+    for (let i = 0; i < n; i++) {
+      sync(); const bc = gu32(p + 4), hd = gu32(p + 8), v = g64(gu32(p + 16) + (hd << 3));
+      su32(p + 8, (hd + 1) & (bc - 1)); su32(p, len - 1 - i);
+      const st = g32(ap + 20); if (st < 16) { pion_arr_push_owned(a, v); continue; }
+      const l = Number(g64(ap)); arrEnsure(ap, l + 1); sync();
+      const ep = Number(g64(ap + 24)) + l * st, sp = pNum(v), mask = g32(ap + 16);
+      u8.copyWithin(ep, sp, sp + st); s64(ap, l + 1);
+      for (let k = 0; k < st >> 3; k++) { const f = g64(ep + k * 8); if (((mask >> k) & 1) && f !== 0n) pion_rc_inc(f); }
+      pion_rc_dec(v);
+    }
+    return n;
+  }
   function pion_chan_close(ch) { const p = pNum(ch); if (p) { sync(); s32(p + 20, 1); } }
   function pion_mutex_new(initVal, valIsObj) {
     const o = pion_alloc(16, TAG_MUTEX, 0n), p = pNum(o);
     if (valIsObj && initVal !== 0n) pion_rc_inc(initVal); sync();
-    s64(p, initVal); s32(p + 8, valIsObj | 0); return o;
+    s64(p, initVal); s32(p + 8, valIsObj | 0); s32(p + 12, 0); return o;
   }
-  const pion_mutex_lock = (m) => (sync(), g64(pNum(m)));
-  function pion_mutex_set(m, newVal) {
-    const p = pNum(m); sync(); const isObj = g32(p + 8), old = g64(p);
+  const pion_mutex_lock = (m) => {
+    const p = pNum(m); sync();
+    if (g32(p + 12)) pionDie("mutex reentry");
+    s32(p + 12, 1); return g64(p);
+  };
+  const MUTEX_NOT_HELD = "pion panic: mutex unlock called without holding lock";
+  function mutexSet(m, newVal, unlock) {
+    const p = pNum(m); sync();
+    if (unlock && !g32(p + 12)) throw new Error(MUTEX_NOT_HELD);
+    const isObj = g32(p + 8), old = g64(p);
     if (isObj && newVal !== 0n) pion_rc_inc(newVal); sync();
-    s64(p, newVal); if (isObj && old !== 0n) pion_rc_dec(old);
+    s64(p, newVal); if (unlock) s32(p + 12, 0);
+    if (isObj && old !== 0n) pion_rc_dec(old); // last, outside the lock, as in pion_rt.c
   }
-  const pion_mutex_set_and_unlock = (m, v) => pion_mutex_set(m, v);
-  const pion_mutex_unlock = (_m) => {};
+  const pion_mutex_set = (m, v) => mutexSet(m, v, false);
+  const pion_mutex_unlock = (m) => {
+    const p = pNum(m); sync();
+    if (!g32(p + 12)) throw new Error(MUTEX_NOT_HELD);
+    s32(p + 12, 0);
+  };
+  const pion_mutex_set_and_unlock = (m, v) => mutexSet(m, v, true);
   function pion_atomic_new(initVal) { const o = pion_alloc(8, TAG_ATOMIC, 0n); sync(); s64(pNum(o), initVal); return o; }
   const pion_atomic_load = (a) => (sync(), g64(pNum(a)));
   const pion_atomic_store = (a, v) => { sync(); s64(pNum(a), v); };
@@ -1073,9 +1259,29 @@ export function createPionRuntime(opts = {}) {
 
   const imports = {
     pion_rt: {
-      __pion_rt_abi_v3: () => {},
+      __pion_rt_abi_v6: () => {},
       pion_cur_tid: () => 1n, pion_alloc, pion_alloc_uninit,
       pion_rc_inc, pion_rc_dec, pion_rc_dec_slow, pion_rc_freeze, pion_rc_immortalize,
+      pion_rt_trim: () => {},
+      pion_rt_trim_thread: () => {},
+      pion_rt_allocator_stats: (out, count) => {
+        const p = pNum(out);
+        const n = Number(count);
+        if (!p || n <= 0) return;
+        sync();
+        for (let i = 0; i < n; i++) s64(p + i * 8, 0n);
+      },
+      pion_rt_budget_counters: (out, count) => {
+        const p = pNum(out);
+        const n = Number(count);
+        if (p && n > 0) {
+          sync();
+          for (let i = 0; i < n; i++) s64(p + i * 8, 0n);
+        }
+        return 0;
+      },
+      pion_rt_allocator_slab_classes: () => 0,
+      pion_rt_allocator_slab_sample: () => 0,
       pion_panic, pion_panic_oob, pion_debug_assert,
       pion_math_sqrt: Math.sqrt, pion_math_abs: Math.abs, pion_math_floor: Math.floor,
       pion_math_ceil: Math.ceil, pion_math_sin: Math.sin, pion_math_cos: Math.cos, pion_math_pow: c99Pow,
@@ -1096,40 +1302,42 @@ export function createPionRuntime(opts = {}) {
       fflush: () => 0,
       pion_str_from_cstr, pion_str_len, pion_str_byte_at, pion_str_concat, pion_str_concat_n,
       pion_str_eq, pion_str_cmp, pion_str_slice, pion_int_to_str, pion_uint64_to_str,
-      pion_double_to_str, pion_float_to_str, pion_str_to_int, pion_str_to_double,
+      pion_double_to_str, pion_float_to_str, pion_str_to_int, pion_str_to_double, pion_str_slice_to_double,
       pion_str_starts_with, pion_str_ends_with, pion_str_contains, pion_str_index_of,
       pion_str_trim, pion_str_split, pion_str_replace, pion_str_to_bytes, pion_bytes_to_str,
       pion_bytes_new, pion_bytes_len, pion_bytes_get, pion_bytes_set,
-      pion_bytes_slice, pion_bytes_concat, pion_bytes_from_ptr, pion_bytes_copy_to_ptr, pion_bytes_blit,
+      pion_bytes_slice, pion_bytes_concat, pion_bytes_from_ptr, pion_bytes_to_imm, pion_bytes_take_imm, pion_bytes_copy_to_ptr, pion_bytes_blit, pion_bytes_fill,
       pion_strbuf_new, pion_strbuf_push_str, pion_strbuf_push_slice, pion_strbuf_push_byte, pion_strbuf_push_char,
-      pion_strbuf_push_int, pion_strbuf_reset, pion_strbuf_to_str, pion_strbuf_to_bytes, pion_strbuf_take_bytes, pion_strbuf_push_buf,
+      pion_strbuf_push_int, pion_strbuf_push_double, pion_strbuf_reset, pion_strbuf_to_str, pion_strbuf_to_bytes, pion_strbuf_take_bytes, pion_strbuf_push_buf,
       pion_arr_new, pion_arr_len, pion_arr_push, pion_arr_push_owned, pion_arr_push_flat_grow, pion_arr_get,
-      pion_arr_set, pion_arr_pop, pion_arr_copy, pion_arr_extend, pion_arr_clear, pion_arr_truncate, pion_arr_reverse,
+      pion_arr_set, pion_arr_pop, pion_arr_copy, pion_arr_take_imm, pion_arr_extend, pion_arr_clear, pion_arr_truncate, pion_arr_reverse,
       pion_arr_join, pion_arr_sort_int, pion_arr_sort_str,
       pion_simd_i8_dot, pion_simd_i8_mv, pion_simd_f32,
-      pion_map_new, pion_map_new_int, pion_map_len, pion_map_set, pion_map_has,
+      pion_map_new, pion_map_new_cap, pion_map_new_int, pion_map_len, pion_map_set, pion_map_has,
       pion_map_get, pion_map_try_get, pion_map_remove, pion_map_clear, pion_map_copy, pion_map_keys,
       pion_scope_begin, pion_scope_spawn, pion_scope_end,
-      pion_chan_new, pion_chan_send, pion_chan_recv, pion_chan_recv_timeout, pion_chan_close,
+      pion_chan_new, pion_chan_send, pion_chan_try_send, pion_chan_recv, pion_chan_recv_timeout, pion_chan_try_drain, pion_chan_close,
       pion_tcp_shutdown_write: () => -1,
+      pion_tcp_write_buf_nb: () => -1,
       pion_poll_wakeup_open: () => -1n,
       pion_poll_wakeup_signal: () => 0,
       pion_poll_wakeup_drain: () => -1,
       pion_poll_wakeup_close: () => {},
+      pion_net_last_errno: () => 0,
       pion_mutex_new, pion_mutex_lock, pion_mutex_set, pion_mutex_set_and_unlock, pion_mutex_unlock,
       pion_atomic_new, pion_atomic_load, pion_atomic_store, pion_atomic_fetch_add,
       pion_world_init: () => pion_alloc(16, TAG_WORLD, 0n),
       pion_world_print: (_w, s) => printFn(readStr(s)),
       pion_world_println: (_w, s) => printlnFn(readStr(s)),
       pion_world_eprintln: (_w, s) => eprintlnFn(readStr(s)),
-      pion_world_clock_ms: () => BigInt(Math.floor(nowMs())),
+      pion_world_clock_ms: () => BigInt(Math.floor(performance.now())),
       pion_world_env_get: (_w, _name, okOut) => { const op = pNum(okOut); if (op) { sync(); dv.setInt32(op, 0, true); } return mkStr(""); },
-      pion_clock_monotonic_us: () => BigInt(Math.round(nowMs() * 1000)),
+      pion_clock_monotonic_us: () => BigInt(Math.round(performance.now() * 1000)),
       pion_fs_mmap_ro: (_p, okOut) => { const op = pNum(okOut); if (op) { sync(); dv.setInt32(op, 0, true); } return mkStr("fs_mmap_ro unavailable in web runtime"); },
       pion_fs_write_atomic_bytes: () => 0,
       pion_ptr_alloc: (b) => pBig(rawZero(Number(b))),
       pion_ptr_free: (p) => rawFree(pNum(p)),
-      pion_ptr_offset: (p, o) => BigInt.asIntN(64, BigInt(p) + BigInt(o)),
+      pion_ptr_offset: (p, o) => { const bp = BigInt(p); return bp === 0n ? 0n : BigInt.asIntN(64, bp + BigInt(o)); },
       pion_ptr_read_ptr: (p, o) => (sync(), g64(pNum(p) + Number(o))),
       pion_ptr_write_ptr: (p, o, v) => { sync(); s64(pNum(p) + Number(o), v); },
       pion_ptr_read_u8: (p, o) => (sync(), u8[pNum(p) + Number(o)]),

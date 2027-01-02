@@ -9,34 +9,16 @@ if [[ ! -f "$WEB_DIR/mujica_web.wasm" || ! -f "$WEB_DIR/mujica_synth.wasm" ]]; t
   bash "$ROOT/scripts/build-web.sh"
 fi
 
-SF2_PATH="${MUJICA_SF2_PATH:-}"
-if [[ -z "$SF2_PATH" ]]; then
-  for cand in \
-    "$WEB_DIR/A320U.sf2" \
-    "$WEB_DIR/soundfonts/A320U.sf2" \
-    "${HOME}/.config/mujica/soundfonts/A320U.sf2" \
-    "${HOME}/Library/Application Support/Mujica/soundfonts/A320U.sf2" \
-    "${APPDATA:-}/Mujica/soundfonts/A320U.sf2" \
-    "${APPDATA:-}/Surf/soundfonts/A320U.sf2"; do
-    if [[ -n "$cand" && -f "$cand" ]]; then
-      SF2_PATH="$cand"
-      break
-    fi
-  done
-fi
-
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-for f in index.html host.js inter.woff2 mujica_synth.mjs mujica_synth_worklet.mjs mujica_synth.wasm piano_studio.mjs publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs pion_synth_rt.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
+for f in index.html host.js host_webgpu.js inter.woff2 mujica_synth.mjs mujica_synth_worklet.mjs mujica_synth.wasm piano_studio.mjs publish.mjs mujica_web.wasm pion_host_bridge.mjs pion_wasm_rt_web.min.mjs pion_synth_rt.mjs favicon.svg logo.svg icon-192.png icon-512.png apple-touch-icon.png social-preview.png manifest.webmanifest robots.txt sitemap.xml; do
   cp "$WEB_DIR/$f" "$STAGE/$f"
 done
 
-if [[ -n "$SF2_PATH" && -f "$SF2_PATH" ]]; then
-  cp "$SF2_PATH" "$STAGE/A320U.sf2"
-  echo "Included SoundFont2: $SF2_PATH"
-else
-  echo "Warning: A320U.sf2 not found locally; web preview will fall back to built-in GM synth."
+if [[ -n "${MUJICA_SF2_PATH:-}" && -f "${MUJICA_SF2_PATH}" ]]; then
+  cp "${MUJICA_SF2_PATH}" "$STAGE/A320U.sf2"
+  echo "Included optional SoundFont2: ${MUJICA_SF2_PATH}"
 fi
 
 PIANO_PACK_PATH="${MUJICA_PIANO_PACK_PATH:-$WEB_DIR/salamander_grand.mpk}"

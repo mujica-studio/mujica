@@ -453,3 +453,51 @@ test "daw_publish_and_cinema_player_mode" {
   t.dispose()
 }
 
+test "daw_web_mode_hides_vst_and_defaults_to_builtin_piano" {
+  let worker = ui::Worker::inline(mujica_synth::handle_cmd_pure)
+  let base = default_config()
+  let web_cfg = StudioConfig::{
+    initial_demo: base.initial_demo,
+    initial_theme: base.initial_theme,
+    initial_main_view: base.initial_main_view,
+    initial_editor_tab: base.initial_editor_tab,
+    initial_pos_secs: base.initial_pos_secs,
+    initial_inspector_open: true,
+    initial_library_open: false,
+    initial_editor_open: base.initial_editor_open,
+    initial_playing: false,
+    initial_show_automation: false,
+    initial_show_markers: true,
+    demo_vst_slot0: "",
+    is_web: true,
+  }
+  let t = ui::Tester::tree(
+    fn(root : view::View) -> Unit {
+      build_view(root, worker, config=web_cfg)
+    },
+    w=1440.0,
+    h=860.0,
+    theme=daw_theme,
+  )
+  t.frame(ms=16.0)
+
+  // Web Inspector hides VST rack & "+ Add VST" / "Open Editor", defaults to Built-in Steinway Model B
+  debug_assert(t.find("TRACK · INSTRUMENT").is_some(), "Web inspector shows TRACK · INSTRUMENT")
+  debug_assert(t.find("Steinway Model B").is_some(), "Default piano track shows built-in Steinway Model B")
+  debug_assert(t.query(view::Role::Button, label="+ Add VST").is_none(), "Web hides + Add VST button")
+  debug_assert(t.query(view::Role::Button, label="Open Editor").is_none(), "Web hides Open Editor button")
+
+  // Clicking Browse Instruments opens Library directly to Piano / SF2 tab without VST tab or Rescan
+  t.click(view::Role::Button, label="Browse Instruments")
+  t.frame(ms=16.0)
+  debug_assert(t.query(view::Role::Button, label="VST").is_none(), "Web hides VST tab")
+  debug_assert(t.query(view::Role::Button, label="Rescan").is_none(), "Web hides native VST Rescan button")
+  debug_assert(t.find("Steinway Model B (Piano in 162)").is_some(), "Built-in Piano in 162 listed first")
+  debug_assert(t.find("Kontakt 8").is_none(), "Web does not list fake Kontakt 8 VST")
+  debug_assert(t.find("A320U (General MIDI)").is_none(), "Web does not list A320U SF2")
+
+  worker.close()
+  t.dispose()
+}
+
+

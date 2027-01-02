@@ -52,6 +52,7 @@ fn main() -> Unit {
     initial_show_automation: ui::env("auto") == "1",
     initial_show_markers: ui::env("markers") != "0",
     demo_vst_slot0: "",
+    is_web: true,
   }
   ui::run(
     "Mujica Studio — Digital Audio Workstation",

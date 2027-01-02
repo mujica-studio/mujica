@@ -11,7 +11,7 @@
 <meta name="description" content="Pion + Invar Slate Dark DAW shell paired with Rust native audio, SoundFont2, and out-of-process VST3/VST2 engine (with WebGL2 + Web Audio/SF2/WebMIDI preview)">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Mujica Studio — High-Density MIDI DAW & Concert Stage">
-<meta property="og:description" content="Pion + Invar Slate Dark DAW shell with 88-Key Perform Stage, Piano Roll, Score, WebMIDI, and A320U SoundFont2.">
+<meta property="og:description" content="Pion + Invar Slate Dark DAW shell with 88-Key Perform Stage, Piano Roll, Score, WebMIDI, Steinway Model B, and 128-GM Native Synth.">
 <meta property="og:image" content="https://mujica.studio/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Mujica Studio">
@@ -40,7 +40,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--b);overscroll-be
 </head><body>
 <canvas id="c"></canvas>
 <textarea id="ime"></textarea>
-<div id="boot"><img src="./logo.svg" alt="Mujica Studio" width="64" height="64"><span>Loading Mujica Studio v0.8.0 (Slate Dark DAW · Open/Save .mid/.mujica · Live WebMIDI · Stereo Bus · A320U.sf2)…</span></div>
+<div id="boot"><img src="./logo.svg" alt="Mujica Studio" width="64" height="64"><span>Loading Mujica Studio (Built-in Steinway Model B · Piano Studio · WebMIDI)…</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>Mujica Studio requires JavaScript, WebGL2, and Web Audio.</noscript>
 <script src="./host.js"></script>
@@ -122,23 +122,12 @@ window.loadPianoPackFile = async (file) => {
 window.clearPianoPack = () => {
   synth.clearPianoPack();
   window.__mujicaPianoReady = null;
-  showToast("Concert Piano overlay disabled (using SoundFont2)");
+  showToast("Concert Piano overlay disabled (using built-in GM synth)");
 };
 
-// Auto-load Signal A320U.sf2 (325 GM presets) on startup, then lazy-load
-// Salamander Grand Piano V3 multi-velocity stereo pack in the background
+// Built-in 5-mode GM 128 + Ch10 drum engine is ready immediately with zero SF2 download.
+// Lazy-load Ivy Audio Piano in 162 (Steinway Model B) in the background, with Salamander fallback.
 (async () => {
-  try {
-    showToast("Loading SoundFont2: A320U.sf2 (9.2 MB)…");
-    const resp = await fetch("./A320U.sf2");
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const buf = await resp.arrayBuffer();
-    const res = synth.loadSoundFont(buf, "A320U.sf2");
-    window.__mujicaSf2Ready = res;
-    showToast(`SoundFont2 Ready: ${res.name} (${res.presets} GM presets)`);
-  } catch (err) {
-    console.warn("Auto-load A320U.sf2 failed, falling back to GM synth:", err);
-  }
   try {
     const res = await synth.loadPianoPackFromUrl("./piano_in_162.mpk", {
       name: "Steinway Model B (Piano in 162)",
@@ -158,7 +147,7 @@ window.clearPianoPack = () => {
         showToast(`Concert Piano Ready: ${res.name} (${res.zones} stereo zones)`);
       }
     } catch (fallbackErr) {
-      console.warn("Background Salamander piano pack unavailable, keeping A320U.sf2:", fallbackErr);
+      console.warn("Background Salamander piano pack unavailable, using built-in GM synth:", fallbackErr);
     }
   }
 })();
@@ -258,7 +247,16 @@ if (window.__mbhost) {
   rt.bindExports(x);
   p.memoryMB = mb();
   window.__pionInstance = inst;
-  x.main ? x.main(0, 0n) : x._start?.();
+  const m0 = x.main || x._start;
+  if (m0) {
+    if (typeof hb.enter === "function") {
+      hb.enter(m0, 0, 0n);
+      const dead = hb.dead?.();
+      if (dead) throw dead;
+    } else {
+      m0(0, 0n);
+    }
+  }
 })().catch(e => {
   window.__bootError = "" + (e?.stack || e);
   if (b) b.textContent = "Boot Error: " + (e?.message || e);
